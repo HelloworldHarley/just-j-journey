@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { CATEGORY_KEYS, FLAG_KEYS } from './categories.ts'
-import { TransportSchema } from './trip.ts'
+import { TRANSPORT_ENDS, TransportSchema } from './trip.ts'
 
 /**
  * TripPatch —— 修改行程的唯一入口。
@@ -10,8 +10,8 @@ import { TransportSchema } from './trip.ts'
  * 结构化应用 → serialize → re-parse，让解析器成为唯一校验器 ——
  * 手动编辑、agent 修改与文件导入享受完全相同的语义检查。
  *
- * 五种操作都已实现并有测试；当前 UI 只用前两种，后三种是给
- * 「添加/删除/移动行程」和 agent 预留的接口 —— 预留的是无 UI，不是无代码。
+ * 五种操作都已实现并有测试，但还没有任何生产调用方 —— 编辑模式与 agent 都建在它上面。
+ * 今天真实的写入（首页公开 / 私有开关、enrich 写回坐标）各自只改一行，不经过这里。
  */
 
 /** 传 null 表示清除该字段；不传表示不动 */
@@ -45,7 +45,11 @@ export const TripPatchOpSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('set_transports'),
     eventId: z.string().min(1),
-    transports: z.array(TransportSchema),
+    /**
+     * 整组替换。`hide` 不写 = 沿用原值（按 traveler 对上，再按顺序）—— agent 只想补个座位号、没回传 hide，
+     * 不能因此把作者藏起的那一端重新发进公开版；明写 `hide: []` 才是要清掉
+     */
+    transports: z.array(TransportSchema.extend({ hide: z.array(z.enum(TRANSPORT_ENDS)).optional() })),
   }),
   z.object({
     op: z.literal('update_event'),

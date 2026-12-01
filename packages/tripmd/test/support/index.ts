@@ -70,14 +70,12 @@ export function makeDay(over: Partial<Day> = {}): Day {
   })
 }
 
-/** 地点：缺省景点；有坐标就当作作者手写 */
+/** 地点：缺省景点、没有坐标 */
 export function makePlace(over: Partial<Place> & Pick<Place, 'id'>): Place {
-  const coord = over.coord ?? null
   return PlaceSchema.parse({
     name: over.id,
-    coord,
+    coord: null,
     category: 'sight',
-    geo: { source: coord ? 'authored' : 'none', confidence: coord ? 'high' : 'unknown' },
     ...over,
   })
 }

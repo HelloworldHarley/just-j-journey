@@ -8,7 +8,7 @@ import {
   type TripEvent,
 } from '@jjj/schema'
 import { legsOf } from './resolve.ts'
-import { addDays, formatLatLng, formatMinutes } from './values.ts'
+import { addDays, formatLatLng, formatMinutes, placeQuery } from './values.ts'
 
 /**
  * RFC 5545 日历导出。
@@ -69,8 +69,7 @@ function dateStamp(date: string, dayOffset = 0): string {
  * 英文名对地图服务命中率更高；有坐标时用 GEO 属性补一道保险。
  */
 function locationOf(place: Place | undefined): string | null {
-  if (!place) return null
-  return place.nameEn ?? place.name
+  return place ? placeQuery(place) : null
 }
 
 interface Line {
@@ -83,7 +82,7 @@ function push(lines: string[], key: string, value: string): void {
 }
 
 export interface IcsOptions {
-  /** 提前多少分钟提醒需要行动的事件（待订 / 有坑）。0 或负数表示不加提醒。 */
+  /** 提前多少分钟提醒需要行动的事件（待订）。0 或负数表示不加提醒。 */
   reminderMin?: number
   /** 硬约束提前多少分钟提醒 */
   deadlineReminderMin?: number

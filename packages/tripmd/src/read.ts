@@ -1,7 +1,7 @@
 import { isNode, isScalar, LineCounter, parseDocument, type Document } from 'yaml'
 import { DiagnosticBag, suggest } from './diagnostics.ts'
 import { normalizeText } from './text.ts'
-import { isIsoDate, parseClock, parseDateTime, parseDurationMin, parseLatLng, parseTimeSpec, type TimeSpec } from './values.ts'
+import { EVENT_ID_RE, isIsoDate, parseClock, parseDateTime, parseDurationMin, parseLatLng, parseTimeSpec, type TimeSpec } from './values.ts'
 import type { Vocab } from './vocab.ts'
 
 /**
@@ -182,6 +182,14 @@ export const positive: Reader<number> = (raw, fail) => {
   const n = numberOf(raw)
   if (Number.isFinite(n) && n > 0) return n
   fail('正数', '只写数字，如 `km: 4.5`')
+  return undefined
+}
+
+/** 手写的事件 id：字母或数字开头，只用字母、数字、`-`、`_`（见 values.ts 的 EVENT_ID_RE） */
+export const eventId: Reader<string> = (raw, fail, _notice, at) => {
+  const s = typeof raw === 'number' ? (at.source() ?? String(raw)) : verbatim(raw)
+  if (s !== undefined && EVENT_ID_RE.test(s)) return s
+  fail('事件 id（字母或数字开头，只用字母、数字、- 和 _）', '如 `id: kiyomizu-dera`')
   return undefined
 }
 

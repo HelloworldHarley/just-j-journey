@@ -1,5 +1,5 @@
 import { TRANSPORTS, type Place, type TransportMode } from '@jjj/schema'
-import { formatLatLng } from '@jjj/tripmd'
+import { formatLatLng, placeQuery } from '@jjj/tripmd'
 
 /**
  * 地图深链。
@@ -37,11 +37,6 @@ export const PROVIDER_LABEL: Record<MapProvider, string> = {
   apple: 'Apple 地图',
 }
 
-function queryOf(place: Place): string {
-  // 英文名给地图服务命中率更高；中文名是给人看的
-  return place.nameEn ?? place.name
-}
-
 /**
  * 打开一个地点。
  *
@@ -50,7 +45,7 @@ function queryOf(place: Place): string {
  * 后者既读不出是哪，也拿不到营业时间、评价、照片这些真正有用的东西。
  */
 export function placeUrl(place: Place, provider: MapProvider): string {
-  const q = queryOf(place)
+  const q = placeQuery(place)
 
   if (provider === 'apple') {
     // Apple 支持 q（地名）+ ll（坐标）并存：显示地名，定位到坐标
@@ -86,16 +81,16 @@ export function directionsUrl(
 ): string {
   const t = TRANSPORTS[mode]
   if (provider === 'apple') {
-    const p = new URLSearchParams({ daddr: queryOf(to), dirflg: t.apple })
+    const p = new URLSearchParams({ daddr: placeQuery(to), dirflg: t.apple })
     if (to.coord) p.set('ll', formatLatLng(to.coord, ','))
-    if (from) p.set('saddr', queryOf(from))
+    if (from) p.set('saddr', placeQuery(from))
     return `https://maps.apple.com/?${p.toString()}`
   }
   const p = new URLSearchParams({
     api: '1',
-    destination: queryOf(to),
+    destination: placeQuery(to),
     travelmode: t.gmaps,
   })
-  if (from) p.set('origin', queryOf(from))
+  if (from) p.set('origin', placeQuery(from))
   return `https://www.google.com/maps/dir/?${p.toString()}`
 }

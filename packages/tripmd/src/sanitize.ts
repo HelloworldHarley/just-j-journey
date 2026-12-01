@@ -253,11 +253,6 @@ const PLACE: Policy<Place, PlaceCtx> = {
   gmapsPlaceId: privateSecret,
   url: privateSecret,
   note: privateSecret, // 怎么找门
-  geo: sub<Place['geo'], PlaceCtx>({
-    source: 'keep',
-    confidence: 'keep',
-    query: (q, c) => (c.private ? c.name : q), // 民宿的地理编码查询词常常就是门牌
-  }),
 }
 
 // ── 每一天 ──────────────────────────────────────────────────────
@@ -278,6 +273,7 @@ const unlessConnection = <V>(v: V, c: EventCtx): V | undefined => (c.connection 
 
 const EVENT: Policy<TripEvent, EventCtx> = {
   id: 'keep',
+  idPinned: 'keep',
   title: 'keep',
   category: 'keep',
   startMin: 'keep',

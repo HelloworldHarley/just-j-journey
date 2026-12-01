@@ -5,6 +5,7 @@ import type { Rental, Trip } from '@jjj/schema'
 import { parse } from '../src/parse.ts'
 import { adjacentLegs } from '../src/resolve.ts'
 import { serialize } from '../src/serialize.ts'
+import { placeQuery } from '../src/values.ts'
 import { blurCoord, sanitize, type Policy } from '../src/sanitize.ts'
 import { edit } from './support/index.ts'
 
@@ -153,7 +154,7 @@ describe('sanitize · 住宿 / 租车 / 地点', () => {
     const cabin = after.places.find((p) => p.category === 'homestay')!
     expect(cabin.coord).toEqual([139.12, 35.65])
     expect(absent(cabin, ['nameEn', 'note', 'url', 'gmapsPlaceId'])).toEqual([])
-    expect(cabin.geo.query).toBe('山间小屋')
+    expect(placeQuery(cabin)).toBe('山间小屋') // 公开版拿去地图搜的是名字，不是门牌
     expect(secrets).toContainEqual(expect.objectContaining({ kind: 'coord', coord: [139.12345, 35.65432] }))
     expect(secretValues(before)).toEqual(expect.arrayContaining(['777 Made Up Road', '门牌在邮箱后面', 'https://example.com/listing/1', 'ChIJfakefakefake']))
     const airport = after.places.find((p) => p.name === '羽田机场')!

@@ -334,9 +334,9 @@ ${event('派克市场', '08:45–11:10')}`
     expect(err?.message).toContain('没有住宿区间覆盖')
   })
 
-  it('删掉当天第一个事件后，开场段自动改指新的第一站', () => {
-    // 挂在事件上的 to_next 删事件时会一起烂掉（见「删除/移动事件时的通勤段」），
-    // 开场段挂在天上，重新 parse 就该自己接到新的首站 —— 不能跟着消失、也不能指向亡魂
+  it('删掉当天第一个事件后，开场段一起删，并提醒补上', () => {
+    // 曾经：开场段留下来、自动接到新的首站 —— 时长和说明讲的还是去旧首站的那条路（「步行 20 分钟」其实要坐车）。
+    // 宁可空着让解析器提醒作者补，也不留一条看起来合理的错数据（与 to_next 同一条规矩，见 patch.ts 的 dropLegsAround）
     const md = base(
       ['```trip-day', 'from_stay: {mode: walk, minutes: 20}', '```', ''].join('\n') +
         event('派克市场', '08:45–11:10', 'place: 派克市场') +
@@ -346,10 +346,8 @@ ${event('派克市场', '08:45–11:10')}`
     const first = trip.days[1]!.events[0]!
     const r = applyPatch(trip, [{ op: 'remove_event', eventId: first.id }])
     expect(r.ok).toBe(true)
-    const legs = r.trip.days[1]!.legs
-    expect(legs).toHaveLength(1)
-    expect(legs[0]!.afterEventId).toBeNull()
-    expect(legs[0]!.to).toBe(r.trip.days[1]!.events[0]!.placeId)
+    expect(r.trip.days[1]!.legs).toEqual([])
+    expect(r.diagnostics.some((d) => d.message.includes('这段路没有交代'))).toBe(true)
   })
 
   it('mode 拼错的诊断与 to_next 同一套', () => {

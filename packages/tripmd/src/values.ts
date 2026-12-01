@@ -18,15 +18,55 @@ export function stableId(prefix: string, key: string): string {
   return `${prefix}${h.toString(36).padStart(7, '0').slice(-7)}`
 }
 
-/** 优先用可读 slug，全 CJK 时退回哈希 —— 调试时 `p-space-needle` 比 `p1a2b3c4` 好认得多。 */
-export function placeId(name: string, nameEn?: string): string {
-  const base = (nameEn ?? name).toLowerCase()
-  const slug = base
+/**
+ * 分配一个地点 id 并登记进 used。优先用可读 slug（`p-space-needle` 比 `p1a2b3c4` 好认得多），全 CJK 时退回哈希；
+ * 撞了就往后加 `-2`、`-3`…… —— 两个地点共用一个 id 时，所有按 id 查地点的地方都是后者覆盖前者，
+ * 一个地点会静默拿到另一个的坐标（或丢掉坐标）。地点表、自动建档、applyPatch 都从这里拿 id
+ */
+export function allocPlaceId(name: string, nameEn: string | undefined, used: Set<string>): string {
+  const slug = (nameEn ?? name)
+    .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
-  return slug.length >= 3 ? `p-${slug}` : stableId('p-', placeKey(name))
+  const base = slug.length >= 3 ? `p-${slug}` : stableId('p-', placeKey(name))
+  let id = base
+  for (let n = 2; used.has(id); n++) id = `${base}-${n}`
+  used.add(id)
+  return id
 }
+
+/** 拿去地图服务搜的名字：英文名命中率更高，没有就用名字。日历的 LOCATION、地图深链、补坐标都用它 */
+export function placeQuery(place: { name: string; nameEn?: string }): string {
+  return place.nameEn ?? place.name
+}
+
+/**
+ * 一天里每个事件派生出的 id（没写 `id:` 的事件用它）：天号 + 标题 + 当天前面有几个同名的。
+ * 不看位置 —— 插入、删除别的事件不会让它漂（收藏星标、日历 UID 都按 id 认人）；代价是改名会换，
+ * 所以 applyPatch 改名、挪天时会把原 id 写回成 `id:`。解析器与 applyPatch 都从这里派生，口径只有一份
+ */
+export function derivedEventIds(dayIndex: number, titles: readonly string[]): string[] {
+  const seen = new Map<string, number>()
+  return titles.map((title) => {
+    const nth = seen.get(title) ?? 0
+    seen.set(title, nth + 1)
+    return eventIdOf(dayIndex, `${dayIndex}|${title}|${nth}`)
+  })
+}
+
+/** 派生 id 撞上了已被占用的 id（applyPatch 钉住的旧 id）时，另派一个同样格式的，并登记进 taken */
+export function freshEventId(dayIndex: number, derived: string, taken: Set<string>): string {
+  let id = derived
+  for (let n = 1; taken.has(id); n++) id = eventIdOf(dayIndex, `${derived}|${n}`)
+  taken.add(id)
+  return id
+}
+
+const eventIdOf = (dayIndex: number, key: string): string => stableId(`d${dayIndex}e`, key)
+
+/** 手写的事件 id：字母或数字开头，只用字母、数字、`-`、`_` —— 它会进收藏、日历 UID 和页面锚点 */
+export const EVENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
 
 // ── 时间 ────────────────────────────────────────────────────────
 // 归一化与格式化住在这里而非 schema —— schema 只描述形状、不做决定。

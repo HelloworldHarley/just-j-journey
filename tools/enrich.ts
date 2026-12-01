@@ -22,6 +22,7 @@ import {
   formatDiagnostics,
   missingCoords,
   parse,
+  placeQuery,
   planLabel,
   routableLegs,
   type GeometryDoc,
@@ -328,7 +329,7 @@ function viewbox(trip: Trip): [number, number, number, number] | null {
  * 越退越可能匹配到别的东西 —— 所以实际用了哪个词会打在清单上，由人过目。
  */
 function candidates(place: Place): string[] {
-  const full = place.nameEn ?? place.name
+  const full = placeQuery(place)
   const out = [full]
   let words = full.split(',')[0]!.trim().split(/\s+/)
   while (words.length >= 2) {

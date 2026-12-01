@@ -14,7 +14,7 @@ import { formatDurationCompact, formatLatLng } from './values.ts'
  *
  * 为此的取舍：
  * - `time` / `cost` 回写原文（timeRaw / cost.raw），不重新格式化
- * - 派生量不序列化（day.color、事件 id、leg geometry、place.geo）
+ * - 派生量不序列化（day.color、派生的事件 id、leg geometry）；钉住的事件 id（`idPinned`）写回成 `id:`
  * - 区块按规范顺序重排；作者的注释与自定义排版丢失 —— 规范明言非无损往返
  * - 有坐标就写坐标，无论来源（enrich 补的坐标写回后视为 authored，
  *   否则一次写回就把 geocoding 成果丢了）
@@ -238,6 +238,7 @@ function transportValue(t: Transport): string {
 
 function eventBlock(ev: TripEvent, placeById: Map<string, Place>, leg: Leg | undefined): string {
   const L = ['```trip-event']
+  if (ev.idPinned) L.push(`id: ${scalar(ev.id)}`)
   L.push(`time: ${scalar(ev.timeRaw)}`)
   L.push(`category: ${ev.category}`)
   const place = ev.placeId ? placeById.get(ev.placeId) : undefined

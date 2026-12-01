@@ -13,7 +13,7 @@ import {
   type TripEvent,
 } from '@jjj/schema'
 import { buildTimeline, isConflict, type LegRow } from '../../lib/layout.ts'
-import { resolvePeriod, type ResolvedDetails } from '@jjj/tripmd'
+import { placeQuery, resolvePeriod, type ResolvedDetails } from '@jjj/tripmd'
 import type { Favorites } from '../../data/useFavorites.ts'
 import { iconFor } from '../../lib/icons.tsx'
 import { CategoryChip, kindVars } from '../../components/CategoryChip.tsx'
@@ -225,7 +225,7 @@ function EventCard({
         {(place || (event.cost && !rental)) && (
           <div className="mt-0.5 flex items-baseline justify-between gap-3">
             <span className="min-w-0 truncate text-[12px] text-graphite">
-              {place ? (place.nameEn ?? place.name) : ''}
+              {place ? placeQuery(place) : ''}
             </span>
             {event.cost && !rental && <CostText cost={event.cost} />}
             {!event.cost && stay?.cost && <CostText cost={stay.cost} />}

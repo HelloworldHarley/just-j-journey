@@ -1,11 +1,14 @@
-import type { Day, Trip, TripEvent, TripPatchOp } from '@jjj/schema'
+import type { Day, Transport, Trip, TripEvent, TripPatchOp } from '@jjj/schema'
+import { stubPlace } from './blocks.ts'
 import type { Diagnostic } from './diagnostics.ts'
 import { parse } from './parse.ts'
+import { adjacentLegs } from './resolve.ts'
 import { serialize } from './serialize.ts'
-import { placeId as makePlaceId, placeKey } from './values.ts'
+import { derivedEventIds, freshEventId, placeKey } from './values.ts'
 
 /**
- * applyPatch —— 所有写入的唯一阀门。
+ * applyPatch —— 结构化改行程的阀门：编辑模式与 agent 都走这里。
+ * （今天两处真实写入各自只改一行、不经过它：首页的公开 / 私有开关改 frontmatter，enrich 写回坐标。）
  *
  * 流程：结构化应用 ops → serialize → re-parse。
  * 最终返回的 trip 永远来自 re-parse —— 这意味着：
@@ -41,42 +44,79 @@ function locate(trip: Trip, eventId: string): Located | null {
   return null
 }
 
-/** 地点名 → placeId。不存在则建档（坐标留空，等 enrich 或人工补）。 */
+/** 地点名 → placeId。不存在则建档（坐标留空，等 enrich 或人工补；id 与解析器同一个分配，不会撞） */
 function ensurePlace(trip: Trip, name: string, category: TripEvent['category']): string {
   const key = placeKey(name)
   const hit = trip.places.find((p) => placeKey(p.name) === key)
   if (hit) return hit.id
-  const created = {
-    id: makePlaceId(name),
-    name,
-    coord: null,
-    category,
-    tentative: false,
-    geo: { source: 'none' as const, confidence: 'unknown' as const, query: name },
-  }
+  const created = stubPlace(name, category, trip.places)
   trip.places.push(created)
   return created.id
 }
+
+/** add_event 新建的事件在重新派生之前用的占位 id */
+const NEW_EVENT = '(new)'
 
 function opError(message: string): Diagnostic {
   return { severity: 'error', line: 0, message }
 }
 
 /**
- * 事件被移走后，把**两侧**的通勤段都删掉 —— 它出发的那段，以及前一个事件指向它的那段。
+ * 事件被移走前，把它**进出两段**路都删掉 —— 进来的是前一个事件的 to_next（当天第一个事件则是开场通勤），出去的是它自己的。
  *
- * 前一段必须一起删：`to_next` 挂在事件上、按**位置**决定去向（见 serialize），
- * 光删被移事件自己的 leg，前一段就会静默改指到新的后继，却仍带着原来那段路的
- * 时长与说明 —— A(步行5分→B) B(坐车60分→C) 删掉 B 之后，会变成「A 步行 5 分到 C」。
- * 宁可留空让校验提示作者补，也不能留一条看起来合理的错数据。
- *
- * 调用时机：必须在 events.splice 之后（loc.index 此时指向新的后继）。
+ * 进来那段必须一起删：`to_next` 与开场通勤都按**位置**决定去向（见 serialize），
+ * 不删的话它会静默改指到新的后继，却仍带着原来那段路的时长与说明 ——
+ * A(步行5分→B) B(坐车60分→C) 删掉 B 之后，会变成「A 步行 5 分到 C」；删掉当天第一个事件，开场的公交会接到第二个事件上。
+ * 宁可留空让校验提示作者补，也不能留一条看起来合理的错数据。必须在 events.splice 之前调用
  */
-function dropAdjacentLegs(loc: Located): void {
-  const prev = loc.index > 0 ? loc.day.events[loc.index - 1] : undefined
-  loc.day.legs = loc.day.legs.filter(
-    (l) => l.afterEventId !== loc.event.id && l.afterEventId !== prev?.id,
-  )
+function dropLegsAround(day: Day, index: number): void {
+  const { incoming, outgoing } = adjacentLegs(day, index)
+  day.legs = day.legs.filter((l) => l !== incoming && l !== outgoing)
+}
+
+/** 在位置 at 插入事件之前：原来通向那个位置的路（前一个事件的 to_next，或开场通勤）会改指到新事件，同理删掉 */
+function dropLegInto(day: Day, at: number): void {
+  const { incoming } = adjacentLegs(day, at)
+  day.legs = day.legs.filter((l) => l !== incoming)
+}
+
+type OpTransports = Extract<TripPatchOp, { op: 'set_transports' }>['transports']
+
+/**
+ * 操作里没写 `hide` 的交通沿用原值：先按 traveler 对上，再按顺序 —— agent 只想补个座位号、没回传 hide 时，
+ * 不能把作者藏起的家门口那一端重新放进公开版。明写的（含 `[]`）照办
+ */
+function keepHide(next: OpTransports, prev: readonly Transport[]): Transport[] {
+  return next.map((t, i) => {
+    if (t.hide !== undefined) return { ...t, hide: t.hide }
+    const same = (t.traveler !== undefined ? prev.find((p) => p.traveler === t.traveler) : undefined) ?? prev[i]
+    return { ...t, hide: same?.hide ?? [] }
+  })
+}
+
+/**
+ * 已有事件的 id 不许因为这批操作漂掉：改名、挪天、前面同名的被删，派生 id（天号 + 标题 + 同名序号）都会变 ——
+ * 那就把原 id 钉住（serialize 写回成 `id:`），收藏星标和日历 UID 才跟得上。
+ * 新事件按派生 id 走；派生出来撞上了某个被钉住的旧 id，就另派一个并钉住
+ */
+function keepEventIds(trip: Trip): void {
+  for (const day of trip.days) {
+    const derived = derivedEventIds(day.index, day.events.map((e) => e.title))
+    day.events.forEach((ev, i) => {
+      if (!ev.idPinned && ev.id !== NEW_EVENT && ev.id !== derived[i]) ev.idPinned = true
+    })
+  }
+  const pinned = new Set(trip.days.flatMap((d) => d.events.filter((e) => e.idPinned).map((e) => e.id)))
+  for (const day of trip.days) {
+    const derived = derivedEventIds(day.index, day.events.map((e) => e.title))
+    day.events.forEach((ev, i) => {
+      if (ev.idPinned) return
+      ev.id = derived[i]!
+      if (!pinned.has(ev.id)) return
+      ev.id = freshEventId(day.index, ev.id, pinned)
+      ev.idPinned = true
+    })
+  }
 }
 
 export function applyPatch(original: Trip, ops: TripPatchOp[]): PatchResult {
@@ -102,10 +142,10 @@ export function applyPatch(original: Trip, ops: TripPatchOp[]): PatchResult {
             ? trip.journeys.find((j) => j.what === loc.event.detailRef)
             : undefined
           if (journey) {
-            journey.transports = op.transports
+            journey.transports = keepHide(op.transports, journey.transports)
           } else {
             const what = loc.event.detailRef ?? loc.event.title
-            trip.journeys.push({ what, transports: op.transports })
+            trip.journeys.push({ what, transports: keepHide(op.transports, []) })
             loc.event.detailRef = what
           }
         }
@@ -153,7 +193,8 @@ export function applyPatch(original: Trip, ops: TripPatchOp[]): PatchResult {
         }
         const e = op.event
         const created: TripEvent = {
-          id: 'pending', // re-parse 重新分配
+          id: NEW_EVENT, // keepEventIds 派生
+          idPinned: false,
           title: e.title,
           category: e.category,
           startMin: 0,
@@ -171,6 +212,7 @@ export function applyPatch(original: Trip, ops: TripPatchOp[]): PatchResult {
           notes: [],
           variants: [],
         }
+        dropLegInto(day, at)
         day.events.splice(at, 0, created)
         break
       }
@@ -181,8 +223,8 @@ export function applyPatch(original: Trip, ops: TripPatchOp[]): PatchResult {
           errors.push(opError(`remove_event: 找不到事件 ${op.eventId}`))
           break
         }
+        dropLegsAround(loc.day, loc.index)
         loc.day.events.splice(loc.index, 1)
-        dropAdjacentLegs(loc)
         break
       }
 
@@ -197,8 +239,8 @@ export function applyPatch(original: Trip, ops: TripPatchOp[]): PatchResult {
           errors.push(opError(`move_event: 找不到 Day ${op.dayIndex}`))
           break
         }
+        dropLegsAround(loc.day, loc.index)
         loc.day.events.splice(loc.index, 1)
-        dropAdjacentLegs(loc)
         const at =
           op.afterEventId === null
             ? 0
@@ -207,6 +249,7 @@ export function applyPatch(original: Trip, ops: TripPatchOp[]): PatchResult {
           errors.push(opError(`move_event: Day ${op.dayIndex} 里找不到锚点事件 ${op.afterEventId}`))
           break
         }
+        dropLegInto(target, at)
         target.events.splice(at, 0, loc.event)
         break
       }
@@ -216,6 +259,8 @@ export function applyPatch(original: Trip, ops: TripPatchOp[]): PatchResult {
   if (errors.length > 0) {
     return { ok: false, trip: original, diagnostics: errors, markdown: null }
   }
+
+  keepEventIds(trip)
 
   // 阀门：serialize → re-parse，解析器说了算
   const markdown = serialize(trip)

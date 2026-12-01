@@ -26,9 +26,8 @@ export interface GeometryDoc {
 }
 
 /**
- * 路线的键。用**内容派生**而不是 leg id：事件 id 里带位置序号
- * （`stableId('d{N}e', '{dayIndex}|{position}')`），某天开头插一个事件就会让后面
- * 所有 id 漂移，几何全体失配。placeId 是名字的 slug，不会漂。
+ * 路线的键。用**内容派生**而不是 leg id：leg id 由两端事件的 id 派生，事件改名、挪天就会换，
+ * 几何跟着失配。路网只和「从哪到哪、怎么走」有关 —— placeId 由地点名派生，不随事件变。
  * 同一对地点走不同方式是两条不同的路，所以 mode 也进键。
  */
 export function routeKey(mode: TransportMode, from: string, to: string): string {

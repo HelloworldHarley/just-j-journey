@@ -31,11 +31,6 @@ export const PlaceSchema = z.object({
   gmapsPlaceId: z.string().optional(),
   url: z.string().optional(),
   note: z.string().optional(),
-  geo: z.object({
-    source: z.enum(['authored', 'nominatim', 'manual', 'none']),
-    confidence: z.enum(['high', 'low', 'unknown']),
-    query: z.string().optional(),
-  }),
 })
 
 export const VariantSchema = z.object({
@@ -178,7 +173,15 @@ export const TransportSchema = z.object({
 })
 
 export const EventSchema = z.object({
+  /**
+   * 事件 id —— 收藏星标、日历 UID、页面锚点都按它认人。没写 `id:` 时由天号 + 标题派生（tripmd 的 `derivedEventIds`）
+   */
   id: z.string().min(1),
+  /**
+   * id 写在文件里：作者手写的 `id:`，或 applyPatch 改名、挪天时为了不让它漂而钉住的。serialize 只写回这种 ——
+   * 手写的行程文件里不会多出一堆哈希 id
+   */
+  idPinned: z.boolean().default(false),
   title: z.string().min(1),
   category: z.enum(CATEGORY_KEYS),
   /** 距当天 00:00 的分钟数 */

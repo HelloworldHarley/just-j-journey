@@ -44,12 +44,11 @@ const LOCKS: Lock[] = [
     home: ['packages/tripmd/src/resolve.ts'],
   },
   {
-    // patch.ts 也在名单里：它的 op.afterEventId 是另一回事（插入事件的锚点）；
-    // 它按事件找路的那一处有 bug（审查 #13），按计划在 P4 改用 adjacentLegs
+    // patch 操作的 op.afterEventId 是另一回事（插入事件的锚点），不算
     rule: '按事件找它前后的路只有一处',
-    pattern: /\.afterEventId\b/,
+    pattern: /(?<!\bop)\.afterEventId\b/,
     scope: ALL_CODE,
-    home: ['packages/tripmd/src/resolve.ts', 'packages/tripmd/src/patch.ts'],
+    home: ['packages/tripmd/src/resolve.ts'],
   },
   {
     rule: '坐标的作者格式（纬度在前）只在一处拼',
@@ -126,6 +125,24 @@ const LOCKS: Lock[] = [
   {
     rule: '只写日期时补的时刻只定义一次',
     pattern: /\bDEFAULT_MINUTE\s*=|\bDEFAULT_CHECK_(IN|OUT)\b/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/values.ts'],
+  },
+  {
+    rule: '地点 id 只在一处分配（撞了加后缀，地点表、自动建档、applyPatch 共用）',
+    pattern: /`p-\$\{|stableId\(\s*['"`]p-/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/values.ts'],
+  },
+  {
+    rule: '拿去地图搜的地点名只在一处定（placeQuery）',
+    pattern: /nameEn\s*\?\?/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/values.ts'],
+  },
+  {
+    rule: '事件 id 的格式只在一处（派生、另派都在 values.ts）',
+    pattern: /`d\$\{[^`]*\}e`/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/values.ts'],
   },

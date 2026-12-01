@@ -4,6 +4,7 @@ import {
   clock,
   display,
   duration,
+  eventId,
   isoDate,
   listOf,
   nested,
@@ -22,7 +23,7 @@ import { parseCost, splitBody } from './cost.ts'
 import type { ParseCtx, PlaceResolver } from './blocks.ts'
 import type { RawDay } from './sections.ts'
 import { stayOfMorning } from './resolve.ts'
-import { addDays, daysBetween, isIsoDate, stableId, weekdayOf } from './values.ts'
+import { addDays, daysBetween, derivedEventIds, isIsoDate, stableId, weekdayOf } from './values.ts'
 import { BOOKING_STATUS, CATEGORY, FLAG, TRANSPORT_MODE } from './vocab.ts'
 
 /**
@@ -38,6 +39,8 @@ import { BOOKING_STATUS, CATEGORY, FLAG, TRANSPORT_MODE } from './vocab.ts'
 const EVENT = {
   block: 'trip-event',
   fields: {
+    // 可选：没写就按天号 + 标题派生（values.ts 的 derivedEventIds）；写了就钉住，改名、挪天都不换
+    id: { read: eventId },
     time: { read: timeSpec, required: '如 `time: 18:25–18:55`' },
     category: { read: oneOf(CATEGORY), required: `可选值：${CATEGORY.keys.join(' / ')}` },
     place: { read: text },
@@ -138,6 +141,8 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
   const flows: DayFlow[] = []
   const seenIndex = new Map<number, number>()
   const seenDate = new Map<string, number>()
+  /** 全行程的事件 id → 第一次出现的行：收藏和日历 UID 按 id 认人，重了就分不清是哪一个 */
+  const seenId = new Map<string, number>()
 
   rawDays.forEach((rd) => {
     if (rd.index < 1) {
@@ -184,6 +189,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
     // 先建事件，再串 leg —— to_next 需要知道下一个事件的地点
     const pending: { evIndex: number; line: number; flow: Flow }[] = []
 
+    const derivedIds = derivedEventIds(rd.index, rd.events.map((re) => re.title))
     rd.events.forEach((re, i) => {
       if (!re.meta) {
         bag.error(re.line, `事件「${re.title}」缺少 \`\`\`trip-event 块`, '至少要有 `time` 和 `category`')
@@ -221,11 +227,16 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
 
       const { summary, detail } = splitBody(re.body)
 
-      // id 不含标题 —— 编辑功能里「改名」是常规操作，改名不该换 id
-      // （换 id 会丢收藏、断开草稿 ops 的引用）。天号+位置足够稳定。
-      const evId = stableId(`d${rd.index}e`, `${rd.index}|${i}`)
+      const evId = v.id ?? derivedIds[i]!
+      const idLine = v.id === undefined ? re.line : at.lineOf('id')
+      const sameId = seenId.get(evId)
+      if (sameId !== undefined) {
+        bag.error(idLine, `${where}的 id "${evId}" 与第 ${sameId} 行的事件重复`, '事件 id 全行程只能用一次；换一个，或删掉 `id:` 让它按标题派生')
+      }
+      seenId.set(evId, idLine)
       events.push({
         id: evId,
+        idPinned: v.id !== undefined,
         title: re.title,
         category: v.category,
         startMin: v.time.startMin,

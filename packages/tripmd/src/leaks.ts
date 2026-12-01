@@ -70,7 +70,6 @@ const MACHINE_FIELDS: ReadonlySet<string> = new Set([
   'flags',
   'hide',
   'color',
-  'geo',
   'geometry',
   'icon',
 ])

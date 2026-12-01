@@ -32,7 +32,7 @@ import {
 import { parseCost } from './cost.ts'
 import type { Fence } from './sections.ts'
 import { CATEGORY, CONSTRAINT_KIND, TRANSPORT_END, TRANSPORT_MODE } from './vocab.ts'
-import { DEFAULT_MINUTE, placeId as makePlaceId, placeKey } from './values.ts'
+import { DEFAULT_MINUTE, allocPlaceId, placeKey } from './values.ts'
 
 /**
  * 前置块的语义解析 —— 地点表 / 硬约束 / 长途 / 住宿 / 长租。
@@ -204,6 +204,9 @@ export function readPlaces(
 ): { places: Map<string, Place>; placeLines: Map<string, number> } {
   const places = new Map<string, Place>()
   const placeLines = new Map<string, number>()
+  const ids = new Set<string>()
+  /** 英文名 → 第一个用它的地点：两个地点英文名一样，地图深链与补坐标会搜到同一处 */
+  const byEn = new Map<string, Place>()
 
   eachItem(bag, placeFences, 'trip-places', (rec, at, i) => {
     const v = readRecord(bag, at, rec, PLACE, whereOf('地点', rec, ['name'], i))
@@ -214,26 +217,39 @@ export function readPlaces(
       bag.warn(at.line, `地点「${v.name}」重复声明（第一次在第 ${first} 行），后一条已忽略`)
       return
     }
-    const coord = v.coord ?? null
-    places.set(key, {
-      id: makePlaceId(v.name, v.en),
+    const place: Place = {
+      id: allocPlaceId(v.name, v.en, ids),
       name: v.name,
       nameEn: v.en,
-      coord,
+      coord: v.coord ?? null,
       category: v.category ?? 'sight',
       tentative: v.tentative ?? false,
       gmapsPlaceId: v.gmaps_place_id,
       url: v.url,
       note: v.note,
-      geo: {
-        source: coord ? 'authored' : 'none',
-        confidence: coord ? 'high' : 'unknown',
-        query: v.en ?? v.name,
-      },
-    })
+    }
+    if (v.en) {
+      const same = byEn.get(placeKey(v.en))
+      if (same) {
+        bag.warn(
+          at.lineOf('en'),
+          `地点「${v.name}」的英文名与「${same.name}」一样（${v.en}）`,
+          '地图深链与补坐标会搜到同一处；写清各自的英文名，或者合并成一个地点',
+        )
+      } else {
+        byEn.set(placeKey(v.en), place)
+      }
+    }
+    places.set(key, place)
     placeLines.set(key, at.line)
   })
   return { places, placeLines }
+}
+
+/** 只有名字的地点：事件引用了地点表里没有的名字时自动建档，坐标留空，等 enrich 或人工补。id 避开已有的那些 */
+export function stubPlace(name: string, category: CategoryKey, existing: Iterable<Place>): Place {
+  const ids = new Set([...existing].map((p) => p.id))
+  return { id: allocPlaceId(name, undefined, ids), name, coord: null, category, tentative: false }
 }
 
 export type PlaceResolver = (name: string, line: number, category: CategoryKey) => string
@@ -244,20 +260,19 @@ export function makePlaceResolver(bag: DiagnosticBag, places: Map<string, Place>
     const key = placeKey(name)
     const hit = places.get(key)
     if (hit) return hit.id
-    const near = suggest(name, [...places.values()].map((p) => p.name))
+    // 写的是某个地点的英文名：名字要和地点表完全一致，但提示要指到那个地点 —— 它明明声明过，不是「补进地点表」
+    const byEn = [...places.values()].find((p) => p.nameEn !== undefined && placeKey(p.nameEn) === key)
+    const near = byEn ? null : suggest(name, [...places.values()].map((p) => p.name))
     bag.warn(
       line,
       `地点 "${name}" 未在 \`trip-places\` 中声明`,
-      near ? `是否指 "${near}"？名称需完全一致` : '将按名称生成地图链接；补进地点表可获得坐标',
+      byEn
+        ? `是否指「${byEn.name}」（en: ${byEn.nameEn}）？地点名要与地点表的 name 完全一致`
+        : near
+          ? `是否指 "${near}"？名称需完全一致`
+          : '将按名称生成地图链接；补进地点表可获得坐标',
     )
-    const created: Place = {
-      id: makePlaceId(name),
-      name,
-      coord: null,
-      category,
-      tentative: false,
-      geo: { source: 'none', confidence: 'unknown', query: name },
-    }
+    const created = stubPlace(name, category, places.values())
     places.set(key, created)
     return created.id
   }
