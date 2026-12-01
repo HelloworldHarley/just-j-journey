@@ -1,104 +1,229 @@
 import type { Cost } from '@jjj/schema'
 import { normalizeText } from './text.ts'
+import { RANGE_SEP } from './values.ts'
 
 /**
- * 从自由文本里抽取金额。
+ * 金额：从自由文本里抽数字、定币种，以及金额怎么显示。
  *
  * 作者（人或 LLM）写 "约 $70/人"、"$49 × 2 = $98"、"¥3000/人" 这类自然语言，
- * 这里负责把它变成可统计的数字。规则刻意保守：**宁可抽不出（不进统计），
- * 也不要抽错**（预算页上一个错数字比缺一个数字糟得多）。
+ * 这里负责把它变成可统计的数字。规则刻意保守：**宁可抽不出（不进统计，解析时给一条提醒），
+ * 也不要抽错**（预算页上一个错数字比缺一个数字糟得多，而且没人会发现）。
  */
 
-const CURRENCY_SIGNS: Record<string, string> = {
-  $: 'USD',
-  '￥': 'CNY',
-  '¥': 'JPY', // 上下文里 ¥ 也可能是人民币；由 frontmatter 的 currency 兜底纠正
-  '€': 'EUR',
-  '£': 'GBP',
-  '₩': 'KRW',
+// ── 币种表 ──────────────────────────────────────────────────────
+
+interface CurrencyDef {
+  /** 显示用的符号 */
+  sign: string
+  /** 中文名：设置面板、预算页「另有」那一行 */
+  zh: string
+  /** 写在数字前面的符号 */
+  signs: readonly string[]
+  /** 代码与名字，数字前后都行，大小写不论 */
+  names: readonly string[]
+  /** 只跟在数字后面的单字（「300 元」）—— 写在前面太容易撞上普通词 */
+  units?: readonly string[]
+  /** 行程币种是它时，这些别家的符号也归它：¥ 和 ￥ 日元人民币共用（D3） */
+  shared?: readonly string[]
 }
 
-interface Money {
-  amount: number
-  currency?: string
+/** 币种表：解析认哪些写法、显示用什么符号、中文叫什么，全仓只此一张。顺序就是设置面板里的顺序 */
+export const CURRENCIES = {
+  USD: { sign: '$', zh: '美元', signs: ['US$', '$'], names: ['USD', '美元', '美金'] },
+  CNY: { sign: '¥', zh: '人民币', signs: ['￥'], names: ['CNY', 'RMB', '人民币'], units: ['元'], shared: ['¥'] },
+  JPY: { sign: '¥', zh: '日元', signs: ['¥'], names: ['JPY', '日元'], units: ['円'], shared: ['￥'] },
+  EUR: { sign: '€', zh: '欧元', signs: ['€'], names: ['EUR', '欧元'] },
+  GBP: { sign: '£', zh: '英镑', signs: ['£'], names: ['GBP', '英镑'] },
+  KRW: { sign: '₩', zh: '韩元', signs: ['₩'], names: ['KRW', '韩元'] },
+} as const satisfies Record<string, CurrencyDef>
+
+export type CurrencyCode = keyof typeof CURRENCIES
+export const CURRENCY_CODES = Object.keys(CURRENCIES) as CurrencyCode[]
+const DEFS: Record<CurrencyCode, CurrencyDef> = CURRENCIES
+
+export const isCurrencyCode = (s: unknown): s is CurrencyCode =>
+  typeof s === 'string' && Object.hasOwn(CURRENCIES, s)
+
+/** 表外的代码（CHF）显示代码本身 */
+export const currencyName = (code: string): string => (isCurrencyCode(code) ? CURRENCIES[code].zh : code)
+
+/** 每种写法默认归哪个币种（按大写比） */
+const OWNER = new Map<string, CurrencyCode>(
+  CURRENCY_CODES.flatMap((code) =>
+    [...DEFS[code].signs, ...DEFS[code].names, ...(DEFS[code].units ?? [])].map((m) => [m.toUpperCase(), code] as const),
+  ),
+)
+
+function currencyOfMark(mark: string, tripCurrency: string | undefined): string {
+  const m = mark.toUpperCase()
+  if (isCurrencyCode(tripCurrency) && DEFS[tripCurrency].shared?.some((s) => s.toUpperCase() === m)) return tripCurrency
+  return OWNER.get(m)!
 }
 
-/** 匹配一个金额："$70" / "¥3,000" / "70 USD"。 */
-const MONEY_RE = /([$￥¥€£₩])\s*([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*(USD|CNY|JPY|EUR|GBP|KRW|美元|日元|欧元)/g
+/** frontmatter 的 `currency`：代码、名字、符号都收成代码；表外的三字母代码（CHF）原样收；别的认不出 */
+export function currencyCode(written: string): string | undefined {
+  const s = normalizeText(written)
+  return OWNER.get(s.toUpperCase()) ?? (/^[A-Za-z]{3}$/.test(s) ? s.toUpperCase() : undefined)
+}
 
-const CODE_OF_WORD: Record<string, string> = { 美元: 'USD', 日元: 'JPY', 欧元: 'EUR' }
+// ── 金额的写法 ──────────────────────────────────────────────────
 
-function findMoney(text: string): Money[] {
-  const out: Money[] = []
-  for (const m of text.matchAll(MONEY_RE)) {
-    const num = Number((m[2] ?? m[3] ?? '').replace(/,/g, ''))
-    if (!Number.isFinite(num) || num <= 0) continue
-    const currency = m[1] ? CURRENCY_SIGNS[m[1]] : (CODE_OF_WORD[m[4] ?? ''] ?? m[4])
-    out.push({ amount: num, currency })
+const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** 长的先试（「日元」先于「元」、「US$」先于「$」）；前面不能贴着字母（HK$、AUSD 不算），字母结尾的后面也不能（USDT 不算） */
+const anyOf = (marks: string[]): string =>
+  [...new Set(marks)]
+    .sort((a, b) => b.length - a.length)
+    .map((m) => `(?<![A-Za-z])${escape(m)}${/[A-Za-z]$/.test(m) ? '(?![A-Za-z])' : ''}`)
+    .join('|')
+
+const PREFIX = anyOf(CURRENCY_CODES.flatMap((c) => [...DEFS[c].signs, ...DEFS[c].names]))
+const SUFFIX = anyOf(CURRENCY_CODES.flatMap((c) => [...DEFS[c].names, ...(DEFS[c].units ?? [])]))
+/** 一个数：千分位逗号照收，可带小数 */
+const NUM = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`
+
+/** 一个金额或金额区间：`$70` `¥3,000` `70 USD` `$250–400` `250 至 400 元`。前后至少一边有币种 */
+const MONEY = new RegExp(
+  String.raw`(?:(${PREFIX})\s*)?(${NUM})(?:(?:${RANGE_SEP.source})(?:${PREFIX})?\s*(${NUM}))?(?:\s*(${SUFFIX}))?`,
+  'gi',
+)
+
+const PER_HEAD = /[/每]\s*人/
+/** 乘数在金额后面：`× 2` `x2` —— 字母后面的 x 不算（approx、max、tax），带小数、百分号的不算 */
+const TIMES_AFTER = /(?<![A-Za-z])[×xX*]\s*(\d+)(?![\d.,%])/
+/** 乘数在金额前面：`2 × $49` */
+const TIMES_BEFORE = /(?<![\d.,])(\d+)\s*[×xX*]\s*$/
+const OPTIONAL = /可选|optional/i
+const FREE = /^(?:免费|free)(?:\s*\(.*\))?$/i
+/** 没带币种的金额只认「整条就是一个数」：`约 3000/人` —— 文字里夹着的数（门牌、日期、时长）一律不是钱 */
+const UNSIGNED = new RegExp(String.raw`^(?:约|大约)?\s*(${NUM})\s*(?:[/每]\s*人)?(?:\s*\(.*\))?$`)
+
+const numOf = (s: string): number => Number(s.replace(/,/g, ''))
+
+interface MoneyToken {
+  start: number
+  end: number
+  mark: string
+  lo: string
+  hi?: string
+}
+
+function moneyIn(text: string): MoneyToken[] {
+  const out: MoneyToken[] = []
+  MONEY.lastIndex = 0
+  for (let m = MONEY.exec(text); m; m = MONEY.exec(text)) {
+    const mark = m[4] ?? m[1]
+    if (mark) {
+      out.push({ start: m.index, end: m.index + m[0].length, mark, lo: m[2]!, hi: m[3] })
+    } else {
+      // 没币种的数（「Day 2 - $30」里的 2）不能把后面真正的金额吞进区间：从这个数后面接着找
+      MONEY.lastIndex = m.index + m[2]!.length
+    }
   }
   return out
 }
 
-export function parseCost(rawInput: string, travelers: number, defaultCurrency?: string): Cost {
+/** 区间取中值 —— 预算是估计，中值比上限诚实；倒着写的区间只取前一个 */
+const valueOf = (t: MoneyToken): number => {
+  const lo = numOf(t.lo)
+  const hi = t.hi === undefined ? lo : numOf(t.hi)
+  return hi >= lo ? (lo + hi) / 2 : lo
+}
+
+// ── 读 cost ─────────────────────────────────────────────────────
+
+export interface CostRead {
+  cost: Cost
+  /** 读不出金额的原因 —— 解析器把它报成这条 cost 那一行的警告 */
+  problem?: { message: string; hint: string }
+}
+
+const NO_AMOUNT = {
+  message: '里没认出金额，不进预算统计',
+  hint: '金额带上币种，如 `约 $70/人`、`¥3000`、`300 元`；本来就没写数字的（时价、到店再付）可以不管这条',
+}
+const MIXED = {
+  message: '里混了几种币种，不进预算统计',
+  hint: '不同币种不能相加；拆开写在各自的事件或记录上',
+}
+const NO_CURRENCY = {
+  message: '的金额没写币种，不进预算统计',
+  hint: '写上符号（`$` `¥` `€`…），或在 frontmatter 写 `currency:`',
+}
+
+/** 人数没写按 1 人 —— 「/人」乘的就是它 */
+export const travelerCount = (t: { travelers?: number }): number => t.travelers ?? 1
+
+/**
+ * 一条 cost 的金额（多人加总）与币种：
+ * - 有等号：等号后面最后一个金额是作者算好的总额
+ * - 否则按 `+` 拆成分项，每项取它的第一个金额，各自乘 `× N` 与「/人」，再相加；没写钱的分项不算，币种不一样就不加
+ * - 没有带币种的金额：「免费」记 0；整条就是一个数时用行程币种（D3）
+ */
+export function readCost(rawInput: string, travelers: number, tripCurrency: string | undefined): CostRead {
   const raw = String(rawInput).trim()
   const text = normalizeText(raw)
-  const optional = /可选|optional/i.test(text)
+  const optional = OPTIONAL.test(text)
+  const read = (amount: number | null, currency?: string, problem?: CostRead['problem']): CostRead => ({
+    cost: { raw, amount, currency, optional },
+    ...(problem && { problem }),
+  })
 
-  const monies = findMoney(text)
-  if (monies.length === 0) {
-    return { raw, amount: null, currency: undefined, optional }
+  const eq = text.lastIndexOf('=')
+  const total = eq >= 0 ? moneyIn(text.slice(eq)).at(-1) : undefined
+  if (total) return read(valueOf(total), currencyOfMark(total.mark, tripCurrency))
+
+  const terms = text.split('+').flatMap((term) => {
+    const t = moneyIn(term)[0]
+    if (!t) return []
+    const times = TIMES_AFTER.exec(term.slice(t.end))?.[1] ?? TIMES_BEFORE.exec(term.slice(0, t.start))?.[1] ?? 1
+    const heads = PER_HEAD.test(term) ? travelers : 1
+    return [{ amount: valueOf(t) * Number(times) * heads, currency: currencyOfMark(t.mark, tripCurrency) }]
+  })
+  if (terms.length > 0) {
+    if (new Set(terms.map((t) => t.currency)).size > 1) return read(null, undefined, MIXED)
+    return read(terms.reduce((n, t) => n + t.amount, 0), terms[0]!.currency)
   }
 
-  // "$49 × 2 = $98" 这种带等号的，等号后面就是总额，直接用
-  const eqIdx = text.search(/[=＝]/)
-  if (eqIdx >= 0) {
-    const after = findMoney(text.slice(eqIdx))
-    const total = after[after.length - 1]
-    if (total) {
-      return { raw, amount: total.amount, currency: total.currency ?? defaultCurrency, optional }
-    }
-  }
+  if (FREE.test(text)) return read(0, tripCurrency)
+  const bare = UNSIGNED.exec(text)
+  if (!bare) return read(null, undefined, NO_AMOUNT)
+  if (!tripCurrency) return read(null, undefined, NO_CURRENCY)
+  return read(numOf(bare[1]!) * (PER_HEAD.test(text) ? travelers : 1), tripCurrency)
+}
 
-  // 区间 "$250–400"：取中值 —— 预算是估计，中值比上限诚实
-  const range = /([$￥¥€£₩])\s*([\d,]+)\s*[-–—~]\s*(?:[$￥¥€£₩]\s*)?([\d,]+)/.exec(text)
-  if (range) {
-    const lo = Number((range[2] ?? '').replace(/,/g, ''))
-    const hi = Number((range[3] ?? '').replace(/,/g, ''))
-    if (Number.isFinite(lo) && Number.isFinite(hi) && hi >= lo) {
-      const perHead = /[/每]\s*人/.test(text)
-      const mid = (lo + hi) / 2
-      return {
-        raw,
-        amount: Math.round(perHead ? mid * travelers : mid),
-        currency: CURRENCY_SIGNS[range[1] ?? ''] ?? defaultCurrency,
-        optional,
-      }
-    }
-  }
+/** 文字里的金额数字（紧挨币种的；整条就是一个数时就是它）—— 公开版的泄露扫描拿它找票价房费 */
+export function moneyTokens(raw: string): string[] {
+  const text = normalizeText(raw)
+  const found = moneyIn(text).flatMap((t) => (t.hi === undefined ? [t.lo] : [t.lo, t.hi]))
+  if (found.length > 0) return found
+  const bare = UNSIGNED.exec(text)?.[1]
+  return bare === undefined ? [] : [bare]
+}
 
-  const first = monies[0] as Money
-  // "× 2" / "x2" 乘数
-  const mult = /[×xX*]\s*(\d+)/.exec(text)
-  if (mult) {
-    return {
-      raw,
-      amount: first.amount * Number(mult[1]),
-      currency: first.currency ?? defaultCurrency,
-      optional,
-    }
-  }
+// ── 显示 ────────────────────────────────────────────────────────
 
-  // "/人" "每人" → 乘人数
-  if (/[/每]\s*人/.test(text)) {
-    return {
-      raw,
-      amount: first.amount * travelers,
-      currency: first.currency ?? defaultCurrency,
-      optional,
-    }
-  }
+/** 千分位固定英文写法：不跟浏览器语言走（de-DE 下 1234 会变成 1.234） */
+const WHOLE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const DECIMAL = /\d{1,3}(?:,\d{3})+\.\d+|\d+\.\d+/g
 
-  return { raw, amount: first.amount, currency: first.currency ?? defaultCurrency, optional }
+/** 页面上的钱一律四舍五入到个位 —— 是决策信息，不是账单，小数只添噪声。表外的代码写在前面 */
+export function formatMoney(amount: number, currency?: string): string {
+  const sign = !currency ? '' : isCurrencyCode(currency) ? CURRENCIES[currency].sign : `${currency} `
+  return `${sign}${WHOLE.format(Math.round(amount))}`
+}
+
+/**
+ * 自由文本里的金额同样取整："$713.33" → "$713"，"往返 $226.80" → "往返 $227"。
+ * 票面 price、cost 原文、日历导出的费用行都用它。只动紧挨币种的数：「约 1.5 小时」「T1.5」「2.5km」原样
+ */
+export function roundMoneyText(raw: string): string {
+  let out = ''
+  let last = 0
+  for (const t of moneyIn(raw)) {
+    out += raw.slice(last, t.start) + raw.slice(t.start, t.end).replace(DECIMAL, (d) => WHOLE.format(Math.round(numOf(d))))
+    last = t.end
+  }
+  return out + raw.slice(last)
 }
 
 /** 正文按「首段 / 其余」切分。首段 = 第一个空行之前。 */

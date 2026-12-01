@@ -1,5 +1,6 @@
 import { ACCENTS, ACCENT_KEYS, GROUPS, GROUP_KEYS } from '@jjj/schema'
 import {
+  PALETTE_TOKENS,
   readSettings,
   updateSettings,
   type PaletteToken,
@@ -20,8 +21,6 @@ import {
 
 export type Palette = Record<PaletteToken, TokenColor>
 
-const TOKEN_KEYS: PaletteToken[] = [...GROUP_KEYS, ...ACCENT_KEYS]
-
 export const DEFAULT_PALETTE: Palette = Object.fromEntries([
   ...GROUP_KEYS.map((g) => [g, { light: GROUPS[g].color, dark: GROUPS[g].colorDark }]),
   ...ACCENT_KEYS.map((a) => [a, { light: ACCENTS[a].color, dark: ACCENTS[a].colorDark }]),
@@ -30,7 +29,7 @@ export const DEFAULT_PALETTE: Palette = Object.fromEntries([
 export function currentPalette(): Palette {
   const overrides = readSettings().palette
   return Object.fromEntries(
-    TOKEN_KEYS.map((t) => [t, overrides[t] ?? DEFAULT_PALETTE[t]]),
+    PALETTE_TOKENS.map((t) => [t, overrides[t] ?? DEFAULT_PALETTE[t]]),
   ) as Palette
 }
 
@@ -51,7 +50,7 @@ export function applyTheme(mode: ThemeMode = readSettings().theme): void {
 
 export function applyPalette(palette: Palette = currentPalette()): void {
   const root = document.documentElement
-  for (const t of TOKEN_KEYS) {
+  for (const t of PALETTE_TOKENS) {
     root.style.setProperty(varName(t), palette[t].light)
     root.style.setProperty(`${varName(t)}-dark`, palette[t].dark)
   }

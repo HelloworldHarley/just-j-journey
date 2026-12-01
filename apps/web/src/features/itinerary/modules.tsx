@@ -2,7 +2,7 @@ import type React from 'react'
 import { KeyRound, MoonStar } from 'lucide-react'
 import type { Place, Rental, Stay, TripEvent } from '@jjj/schema'
 import { daysBetween } from '@jjj/tripmd'
-import { fmtMoney, formatMinutes, roundMoneyText, shortDate } from '../../lib/format.ts'
+import { formatMoney, formatMinutes, roundMoneyText, shortDate } from '../../lib/format.ts'
 import { Arrow, Dot, Field, SlotText, TermsRow, TimeStack } from './ticket-parts.tsx'
 import { SHOW_EMPTY_SLOTS, shownTerms } from '../../lib/public.ts'
 
@@ -29,7 +29,7 @@ export function CostText({ cost }: { cost: NonNullable<TripEvent['cost']> }) {
       className="tnum shrink-0 whitespace-nowrap text-[15px] font-semibold tint-faved"
       title={cost.raw}
     >
-      {fmtMoney(cost.amount, cost.currency)}
+      {formatMoney(cost.amount, cost.currency)}
       {cost.optional && <span className="ml-1 text-[10px] font-normal text-graphite">可选</span>}
     </span>
   )

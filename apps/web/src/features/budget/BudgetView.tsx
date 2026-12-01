@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
-import { CATEGORIES, GROUPS, KINDS, type GroupKey, type Trip } from '@jjj/schema'
+import { CATEGORIES, GROUPS, GROUP_KEYS, KINDS, type Trip } from '@jjj/schema'
+import { buildBudget, currencyName } from '@jjj/tripmd'
 import { CategoryChip } from '../../components/CategoryChip.tsx'
-import { fmtMoney, roundMoneyText, shortDate } from '../../lib/format.ts'
+import { formatMoney, roundMoneyText, shortDate } from '../../lib/format.ts'
 import { Markdown } from '../../components/Markdown.tsx'
 import { isBudgetRef } from '../../lib/derive.ts'
-import { buildBudget } from '../../lib/budget.ts'
+import { useBudgetCurrency } from '../../lib/settings.ts'
 import { CompositionBar, OTHER_DIM } from '../../components/CompositionBar.tsx'
 
 /**
@@ -16,7 +17,8 @@ import { CompositionBar, OTHER_DIM } from '../../components/CompositionBar.tsx'
  * 文字永远用文字色而非系列色、每根条直接标注（≤12 根时）。
  */
 export default function BudgetView({ trip }: { trip: Trip }) {
-  const model = useMemo(() => buildBudget(trip), [trip])
+  const budgetCurrency = useBudgetCurrency()
+  const model = useMemo(() => buildBudget(trip, budgetCurrency), [trip, budgetCurrency])
   // 预算类附录（点数策略、砍价顺序、风险变量）在这页底部，不在资料页
   const budgetRefs = trip.reference.filter(isBudgetRef)
 
@@ -44,24 +46,25 @@ export default function BudgetView({ trip }: { trip: Trip }) {
         <div>
           <div className="signage text-[11px] text-graphite">预估总支出</div>
           <div className="tnum mt-1 text-[40px] font-medium leading-none tracking-[-0.02em] text-ink">
-            {fmtMoney(model.total, model.currency)}
+            {formatMoney(model.total, model.currency)}
           </div>
           {model.optionalTotal > 0 && (
             <div className="mt-1.5 text-[12.5px] text-graphite">
-              另有可选项目 <span className="tnum">{fmtMoney(model.optionalTotal, model.currency)}</span>
+              另有可选项目 <span className="tnum">{formatMoney(model.optionalTotal, model.currency)}</span>
               ，未计入
             </div>
           )}
-          {/* 其它币种单独列，绝不并进上面的总额 —— 混加出来的数字没有意义 */}
+          {/* 其它币种单独列，绝不并进上面的总额 —— 混加出来的数字没有意义。
+              带上币种名：¥ 既是人民币也是日元，光看符号分不清 */}
           {model.otherCurrencies.map((c) => (
-            <div key={c.currency ?? '_'} className="mt-1.5 text-[12.5px] text-graphite">
-              另有 <span className="tnum">{fmtMoney(c.amount, c.currency)}</span>
-              ，币种不同未计入
+            <div key={c.currency} className="mt-1.5 text-[12.5px] text-graphite">
+              另有 <span className="tnum">{formatMoney(c.amount, c.currency)}</span>
+              （{currencyName(c.currency)}），币种不同未计入
             </div>
           ))}
         </div>
         <div className="flex gap-5 text-[12px] text-graphite">
-          {(['play', 'food', 'other'] as GroupKey[]).map((g) => (
+          {GROUP_KEYS.map((g) => (
             <div key={g}>
               <span className="flex items-center gap-1.5">
                 <span
@@ -71,7 +74,7 @@ export default function BudgetView({ trip }: { trip: Trip }) {
                 {GROUPS[g].zh}
               </span>
               <div className="tnum mt-0.5 text-[15px] text-ink">
-                {fmtMoney(model.byGroup[g], model.currency)}
+                {formatMoney(model.byGroup[g], model.currency)}
               </div>
             </div>
           ))}
@@ -84,7 +87,7 @@ export default function BudgetView({ trip }: { trip: Trip }) {
         total={model.total}
         gapPx={2}
         className="mt-5 h-[14px] rounded-[4px]"
-        segmentTitle={(g) => `${GROUPS[g].zh} ${fmtMoney(model.byGroup[g], model.currency)}`}
+        segmentTitle={(g) => `${GROUPS[g].zh} ${formatMoney(model.byGroup[g], model.currency)}`}
       />
 
       {/* 按类型的横向条形图。一趟行程实际出现的类型远少于 18 个上限，每根直接标注，不需要图例 */}
@@ -109,7 +112,7 @@ export default function BudgetView({ trip }: { trip: Trip }) {
                 />
               </div>
               <span className="tnum text-right text-[13px] text-ink">
-                {fmtMoney(row.amount, model.currency)}
+                {formatMoney(row.amount, model.currency)}
               </span>
             </div>
           ))}
@@ -134,7 +137,7 @@ export default function BudgetView({ trip }: { trip: Trip }) {
                 className="h-[10px] rounded-r-[3px]"
               />
               <span className="tnum text-right text-[13px] text-ink">
-                {fmtMoney(row.total, model.currency)}
+                {formatMoney(row.total, model.currency)}
               </span>
             </div>
           ))}
@@ -148,7 +151,7 @@ export default function BudgetView({ trip }: { trip: Trip }) {
           <table className="w-full text-[13px]">
             <thead>
               <tr className="text-left text-[11px] text-graphite">
-                <th className="py-1.5 pr-3 font-normal">天</th>
+                <th className="py-1.5 pr-2 font-normal">日期</th>
                 <th className="py-1.5 pr-3 font-normal">项目</th>
                 <th className="py-1.5 pr-3 font-normal">原文</th>
                 <th className="py-1.5 text-right font-normal">金额</th>
@@ -157,13 +160,14 @@ export default function BudgetView({ trip }: { trip: Trip }) {
             <tbody>
               {model.items.map((it) => (
                 <tr key={it.id} className="border-t border-[var(--hairline)]">
-                  <td className="tnum py-2 pr-3 whitespace-nowrap text-graphite">D{it.day}</td>
+                  {/* 日期而不是 Day N：行前一晚的酒店不在任何一天里 */}
+                  <td className="tnum py-2 pr-2 text-[12px] whitespace-nowrap text-graphite">{shortDate(it.date)}</td>
                   <td className="py-2 pr-3">
                     <span className="flex items-center gap-1.5 text-ink">
                       <CategoryChip category={it.category} size={16} />
                       <span className="min-w-0">{it.title}</span>
                       {it.optional && (
-                        <span className="rounded-sm bg-[var(--paper-sunken)] px-1 text-[10px] text-graphite">
+                        <span className="shrink-0 whitespace-nowrap rounded-sm bg-[var(--paper-sunken)] px-1 text-[10px] text-graphite">
                           可选
                         </span>
                       )}
@@ -174,7 +178,7 @@ export default function BudgetView({ trip }: { trip: Trip }) {
                   </td>
                   <td className="tnum py-2 text-right whitespace-nowrap text-ink">
                     {it.amount != null ? (
-                      fmtMoney(it.amount, model.currency)
+                      formatMoney(it.amount, it.currency ?? model.currency)
                     ) : (
                       <span className="text-graphite" title="原文里没识别出金额，不计入统计">
                         —
@@ -187,7 +191,7 @@ export default function BudgetView({ trip }: { trip: Trip }) {
           </table>
         </div>
         <p className="mt-3 text-[11.5px] leading-relaxed text-graphite">
-          金额从各事件的 cost 文本自动提取：/人 已乘人数（{trip.travelers ?? 1} 人），区间取中值。
+          金额从各事件的 cost 文本自动提取：/人 已乘人数（{model.travelers} 人），区间取中值，+ 连接的分项相加。
           标注「可选」的不计入总额；没识别出金额的显示 —，也不计入。以原文为准。
         </p>
       </section>

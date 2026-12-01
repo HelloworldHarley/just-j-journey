@@ -2,6 +2,16 @@ export { parse, type ParseResult } from './parse.ts'
 export { serialize } from './serialize.ts'
 export { applyPatch, type PatchResult } from './patch.ts'
 export { summarize, dayComposition } from './summary.ts'
+export { buildBudget, type Budget, type BudgetItem } from './budget.ts'
+export {
+  CURRENCIES,
+  CURRENCY_CODES,
+  currencyName,
+  formatMoney,
+  isCurrencyCode,
+  roundMoneyText,
+  type CurrencyCode,
+} from './cost.ts'
 export {
   adjacentLegs,
   detailIndex,

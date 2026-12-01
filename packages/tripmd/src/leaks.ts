@@ -1,4 +1,5 @@
 import type { Trip } from '@jjj/schema'
+import { moneyTokens } from './cost.ts'
 import type { Secret } from './sanitize.ts'
 import { formatLatLng } from './values.ts'
 
@@ -96,8 +97,6 @@ const specific = (form: string): boolean => width(form) >= 5 || /\d/.test(form)
 
 /** 编号的复合写法：「DL281 · DL167」「KE 882 / KE 41」 */
 const CODE_SEPARATORS = /[·・,，、/|;；]+/
-/** 金额里有特异性的那个数：带小数的，或至少三位的整数（逗号分组照收） */
-const MONEY_NUMBER = /\d[\d,]*\.\d+|\d[\d,]{2,}/
 
 interface Needle {
   form: string
@@ -123,9 +122,9 @@ function needles(secrets: readonly Secret[]): Needle[] {
     }
     add(s.value, s)
     if (s.kind === 'code') for (const part of s.value.split(CODE_SEPARATORS)) add(part, s)
+    // 票价房费里的数单独再找一遍（只提醒）：正文里常换个写法提到同一笔钱。太短的数由 add 按宽度滤掉
     if (s.kind === 'money') {
-      const n = MONEY_NUMBER.exec(scanForm(s.value))?.[0]
-      if (n) {
+      for (const n of moneyTokens(s.value)) {
         add(n, s, true)
         add(n.replace(/,/g, ''), s, true)
       }

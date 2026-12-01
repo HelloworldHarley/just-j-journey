@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import type { GroupKey } from '@jjj/schema'
+import { GROUP_KEYS, type GroupKey } from '@jjj/schema'
 
 /**
  * 玩/吃/其他 构成条 —— 全站唯一的一份渲染。
@@ -12,8 +12,6 @@ import type { GroupKey } from '@jjj/schema'
  * 分段的画法是这里的事。
  */
 export const OTHER_DIM = 0.3
-
-const GROUP_ORDER: GroupKey[] = ['play', 'food', 'other']
 
 export function CompositionBar({
   comp,
@@ -51,7 +49,7 @@ export function CompositionBar({
       className={`flex ${vertical ? 'flex-col-reverse' : ''} overflow-hidden ${className}`}
       style={gapPx > 0 ? { ...style, gap: gapPx } : style}
     >
-      {GROUP_ORDER.map((g) =>
+      {GROUP_KEYS.map((g) =>
         comp[g] > 0 ? (
           <span
             key={g}

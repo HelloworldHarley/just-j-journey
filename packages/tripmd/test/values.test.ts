@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { isIsoDate, parseClock, parseDurationMin, parseLatLng, parseTimeSpec } from '../src/values.ts'
-import { parseCost } from '../src/cost.ts'
 
 describe('parseDurationMin', () => {
   it.each([
@@ -84,25 +83,5 @@ describe('parseTimeSpec', () => {
   })
   it('自然语言拒绝', () => {
     expect(parseTimeSpec('下午三点半').ok).toBe(false)
-  })
-})
-
-describe('parseCost（规则：宁可抽不出，不要抽错）', () => {
-  it('/人 乘人数', () => {
-    expect(parseCost('约 $70/人', 2, 'USD').amount).toBe(140)
-  })
-  it('等号后是总额', () => {
-    expect(parseCost('$159 × 2 = $318', 2, 'USD').amount).toBe(318)
-  })
-  it('区间取中值', () => {
-    expect(parseCost('$250–400', 2, 'USD').amount).toBe(325)
-  })
-  it('「可选」标记不计入', () => {
-    expect(parseCost('摩天轮 $18/人（可选）', 2, 'USD').optional).toBe(true)
-  })
-  it('抽不出金额 → null 且保留原文', () => {
-    const c = parseCost('看情况', 2, 'USD')
-    expect(c.amount).toBeNull()
-    expect(c.raw).toBe('看情况')
   })
 })

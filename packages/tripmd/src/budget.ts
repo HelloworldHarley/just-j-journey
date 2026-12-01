@@ -6,7 +6,8 @@ import {
   type TransportMode,
   type Trip,
 } from '@jjj/schema'
-import { detailIndex } from '@jjj/tripmd'
+import { travelerCount } from './cost.ts'
+import { detailIndex } from './resolve.ts'
 
 /**
  * 预算模型 —— 从结构化 cost 现算，不依赖作者单独维护一张预算表。
@@ -16,8 +17,8 @@ import { detailIndex } from '@jjj/tripmd'
  *   住宿记到入住日、租车记到取车日、长途记到引用它的那个事件所在天
  * - **事件**：当场发生的散项（门票、餐费、停车、寄存）
  *
- * 住在 lib 而不是预算页里：月视图格子右上角的当天预算必须和预算页**同一个口径**
- * （只算主币种、不含可选项）。两处各算一遍的话，同一个数字会在两个页面上不一样。
+ * 月视图格子右上角的当天预算和预算页用的是**同一个模型**（只算主币种、不含可选项）。
+ * 两处各算一遍的话，同一个数字会在两个页面上不一样。它只要一个 Trip，所以住在 tripmd。
  */
 export interface BudgetItem {
   id: string
@@ -32,6 +33,9 @@ export interface BudgetItem {
   optional: boolean
 }
 
+/** 玩 / 吃 / 其他三组从零记起 */
+export const emptyGroupTally = (): Record<GroupKey, number> => ({ play: 0, food: 0, other: 0 })
+
 /** 长途的类目 = 第一段的交通方式；短途方式（步行/打车/电车…）归 transit */
 const MODE_CATEGORY: Partial<Record<TransportMode, CategoryKey>> = {
   flight: 'flight',
@@ -42,15 +46,21 @@ const MODE_CATEGORY: Partial<Record<TransportMode, CategoryKey>> = {
   bus: 'bus',
 }
 
-export function buildBudget(trip: Trip) {
+/**
+ * 主币种（D2）：设置里指定的 > frontmatter 的 currency > 出现次数最多的。
+ * 声明优先于笔数 —— 机票酒店几笔大额美元、现场一堆日元小额，按笔数就会让日元当家，大额美元掉进「另有」
+ */
+function primaryCurrency(items: readonly BudgetItem[], declared: string | undefined, chosen: string | undefined): string | undefined {
+  if (chosen ?? declared) return chosen ?? declared
+  const tally = new Map<string, number>()
+  for (const i of items) if (i.amount != null && i.currency) tally.set(i.currency, (tally.get(i.currency) ?? 0) + 1)
+  return [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+}
+
+/** `currency`：设置里指定的主币种；不传 = 跟随行程 */
+export function buildBudget(trip: Trip, currency?: string) {
   const items: BudgetItem[] = []
-  const push = (
-    id: string,
-    date: string,
-    title: string,
-    category: CategoryKey,
-    cost: Cost,
-  ): void => {
+  const push = (id: string, date: string, title: string, category: CategoryKey, cost: Cost): void => {
     items.push({
       id,
       // 日期在行程区间外（行前一夜的酒店）时 day 对不上任何一行，
@@ -91,38 +101,28 @@ export function buildBudget(trip: Trip) {
   items.sort((a, b) => a.date.localeCompare(b.date))
 
   /**
-   * 主币种 = 出现次数最多的那个（没有金额时回退到 frontmatter 的 currency）。
-   *
-   * **不同币种的金额绝不能相加。** parseCost 是按每条 cost 文本里的符号单独判币种的，
+   * **不同币种的金额绝不能相加。** cost 是按每条文本里的符号单独判币种的，
    * 所以「整体按 $ 记账、某条小吃随手写 ¥1200」很常见 —— 直接 reduce 会得到
    * $140 + ¥1200 = 1340 这种假总数，而卡片上每条自己显示得都对，
-   * 恰好构成「卡片对、预算页错」的不一致。这里只统计主币种，其余单列。
+   * 恰好构成「卡片对、预算页错」的不一致。这里只统计主币种，其余单列，不换算。
+   * 没有币种的只有「免费」（0）—— 它算在主币种里，不另起一档
    */
   const withAmount = items.filter((i): i is BudgetItem & { amount: number } => i.amount != null)
-  const tally = new Map<string, number>()
-  for (const i of withAmount) tally.set(i.currency ?? '', (tally.get(i.currency ?? '') ?? 0) + 1)
-  const primary =
-    [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || (trip.currency ?? '')
-  const isPrimary = (i: BudgetItem) => (i.currency ?? '') === primary
+  const primary = primaryCurrency(items, trip.currency, currency)
+  const isPrimary = (i: BudgetItem) => !i.currency || i.currency === primary
 
   const counted = withAmount.filter((i) => !i.optional && isPrimary(i))
   const total = counted.reduce((n, i) => n + i.amount, 0)
-  const optionalTotal = withAmount
-    .filter((i) => i.optional && isPrimary(i))
-    .reduce((n, i) => n + i.amount, 0)
+  const optionalTotal = withAmount.filter((i) => i.optional && isPrimary(i)).reduce((n, i) => n + i.amount, 0)
 
-  // 非主币种的条目：明细里照常列出，但不并进总额 —— 按币种分别汇总后单独展示
-  const otherCurrencies = [...tally.keys()]
-    .filter((c) => c !== primary)
+  const otherCurrencies = [...new Set(withAmount.filter((i) => !isPrimary(i)).map((i) => i.currency!))]
     .map((c) => ({
-      currency: c || undefined,
-      amount: withAmount
-        .filter((i) => !i.optional && (i.currency ?? '') === c)
-        .reduce((n, i) => n + i.amount, 0),
+      currency: c,
+      amount: withAmount.filter((i) => !i.optional && i.currency === c).reduce((n, i) => n + i.amount, 0),
     }))
     .filter((r) => r.amount > 0)
 
-  const byGroup: Record<GroupKey, number> = { play: 0, food: 0, other: 0 }
+  const byGroup = emptyGroupTally()
   const catMap = new Map<CategoryKey, number>()
   for (const i of counted) {
     byGroup[groupKeyOf(i.category)] += i.amount
@@ -134,7 +134,7 @@ export function buildBudget(trip: Trip) {
 
   const byDay = trip.days.map((d) => {
     const rows = counted.filter((i) => i.day === d.index)
-    const g: Record<GroupKey, number> = { play: 0, food: 0, other: 0 }
+    const g = emptyGroupTally()
     for (const i of rows) g[groupKeyOf(i.category)] += i.amount
     return { index: d.index, date: d.date, byGroup: g, total: rows.reduce((n, i) => n + i.amount, 0) }
   })
@@ -149,6 +149,10 @@ export function buildBudget(trip: Trip) {
     byDay,
     maxCategory: Math.max(...byCategory.map((r) => r.amount), 1),
     maxDay: Math.max(...byDay.map((r) => r.total), 1),
-    currency: primary || undefined,
+    currency: primary,
+    /** 「/人」乘的人数 —— 预算页说明里要写出来 */
+    travelers: travelerCount(trip),
   } as const
 }
+
+export type Budget = ReturnType<typeof buildBudget>

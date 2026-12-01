@@ -147,6 +147,42 @@ const LOCKS: Lock[] = [
     home: ['packages/tripmd/src/values.ts'],
   },
   {
+    rule: '币种只有一张表（代码、符号、中文名都从 CURRENCIES 取）',
+    pattern: /\b(USD|JPY|CNY|EUR|GBP|KRW)\b|[￥¥€£₩]/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/cost.ts'],
+  },
+  {
+    rule: '金额的写法（每人、乘数）只在 cost.ts 认',
+    pattern: /\[\/每\]|\[×xX\*\]/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/cost.ts'],
+  },
+  {
+    rule: '数字怎么分千位只定一次（固定英文写法，不跟浏览器语言）',
+    pattern: /toLocaleString\(|NumberFormat\(/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/cost.ts'],
+  },
+  {
+    rule: '人数没写按 1 人只定一次（travelerCount）',
+    pattern: /\btravelers\s*\?\?/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/cost.ts'],
+  },
+  {
+    rule: '预算模型只有一份（预算页与月历格子同一口径）',
+    pattern: /\b(function|const|let)\s+buildBudget\b/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/budget.ts'],
+  },
+  {
+    rule: '玩 / 吃 / 其他三组：顺序只在 GROUP_KEYS，从零记起只在 emptyGroupTally',
+    pattern: /'play',\s*'food',\s*'other'|\bplay:\s*0\b/,
+    scope: ALL_CODE,
+    home: ['packages/schema/src/categories.ts', 'packages/tripmd/src/budget.ts'],
+  },
+  {
     rule: '「是不是自带的数据目录」按真实路径比（isDefaultDataDir），不拿字符串比',
     pattern: /[!=]==\s*DEFAULT_DATA_DIR|DEFAULT_DATA_DIR\s*[!=]==/,
     scope: ALL_CODE,

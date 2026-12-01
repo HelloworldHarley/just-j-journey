@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import type { AccentKey, GroupKey } from '@jjj/schema'
+import { ACCENT_KEYS, GROUP_KEYS, type AccentKey, type GroupKey } from '@jjj/schema'
+import { isCurrencyCode, type CurrencyCode } from '@jjj/tripmd'
 
 /**
  * 用户偏好的唯一存取门面。
@@ -15,6 +16,8 @@ import type { AccentKey, GroupKey } from '@jjj/schema'
 const STORAGE_KEY = 'jjj:settings'
 
 export type PaletteToken = GroupKey | AccentKey
+/** 能自定义颜色的令牌：分组色（玩/吃/其他）+ 强调色（住/行/收藏/注意） */
+export const PALETTE_TOKENS: readonly PaletteToken[] = [...GROUP_KEYS, ...ACCENT_KEYS]
 
 export interface TokenColor {
   light: string
@@ -31,12 +34,39 @@ export interface Settings {
   palette: Partial<Record<PaletteToken, TokenColor>>
   /** 周视图里租车期间铺一层底色。默认关 —— 一天的信息密度已经不低。 */
   rentalBand: boolean
+  /**
+   * 预算主币种（D2）。trip = 跟随行程：frontmatter 的 currency，没写取出现最多的。
+   * 指定了就每份行程都按它统计，其余币种单列在「另有」—— 不换算
+   */
+  budgetCurrency: 'trip' | CurrencyCode
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   palette: {},
   rentalBand: false,
+  budgetCurrency: 'trip',
+}
+
+const THEMES: readonly unknown[] = ['system', 'light', 'dark'] satisfies ThemeMode[]
+const HEX = /^#[0-9a-f]{6}$/i
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isColor = (v: unknown): v is TokenColor =>
+  isRecord(v) && typeof v.light === 'string' && HEX.test(v.light) && typeof v.dark === 'string' && HEX.test(v.dark)
+
+/**
+ * localStorage 里读出来的是外部输入（手改过、旧版本写的都可能），逐项校验：坏的那一项回默认，好的照留。
+ * 它在 createRoot 之前就被拿去注入配色 —— 不校验的话，一个 `{"palette":null}` 能让每次刷新都白屏。
+ */
+export function coerceSettings(raw: unknown): Settings {
+  const r = isRecord(raw) ? raw : {}
+  const palette = isRecord(r.palette) ? r.palette : {}
+  return {
+    theme: THEMES.includes(r.theme) ? (r.theme as ThemeMode) : DEFAULT_SETTINGS.theme,
+    palette: Object.fromEntries(PALETTE_TOKENS.flatMap((t) => (isColor(palette[t]) ? [[t, palette[t]]] : []))),
+    rentalBand: typeof r.rentalBand === 'boolean' ? r.rentalBand : DEFAULT_SETTINGS.rentalBand,
+    budgetCurrency: isCurrencyCode(r.budgetCurrency) ? r.budgetCurrency : DEFAULT_SETTINGS.budgetCurrency,
+  }
 }
 
 /**
@@ -49,13 +79,13 @@ const listeners = new Set<() => void>()
 
 export function readSettings(): Settings {
   if (cache) return cache
-  let stored: Partial<Settings> = {}
+  let stored: unknown = {}
   try {
-    stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Settings>
+    stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
   } catch {
     stored = {}
   }
-  cache = { ...DEFAULT_SETTINGS, ...stored }
+  cache = coerceSettings(stored)
   return cache
 }
 
@@ -91,6 +121,12 @@ export function subscribeSettings(fn: () => void): () => void {
 /** 组件里读设置。设置一变，所有读它的组件自己重渲染。 */
 export function useSettings(): Settings {
   return useSyncExternalStore(subscribeSettings, readSettings)
+}
+
+/** 交给 buildBudget 的主币种：跟随行程 = 不指定。预算页与月历格子都从这里拿，口径同一 */
+export function useBudgetCurrency(): CurrencyCode | undefined {
+  const { budgetCurrency } = useSettings()
+  return budgetCurrency === 'trip' ? undefined : budgetCurrency
 }
 
 /**

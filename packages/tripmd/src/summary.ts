@@ -1,4 +1,5 @@
 import { groupKeyOf, type Day, type Trip, type TripSummary } from '@jjj/schema'
+import { emptyGroupTally } from './budget.ts'
 
 /**
  * Trip → 首页卡片摘要。
@@ -19,7 +20,7 @@ import { groupKeyOf, type Day, type Trip, type TripSummary } from '@jjj/schema'
  */
 export function dayComposition(day: Day): TripSummary['dayShape'][number] {
   const timed = day.events.filter((e) => e.timeKind !== 'allday')
-  const acc = { play: 0, food: 0, other: 0 }
+  const acc = emptyGroupTally()
   for (const e of timed) {
     // 时间点事件（时长 0）给一个名义值，否则它在条里完全不可见
     acc[groupKeyOf(e.category)] += Math.max(e.endMin - e.startMin, 15)

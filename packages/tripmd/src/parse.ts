@@ -4,6 +4,7 @@ import { lex } from './lexer.ts'
 import {
   asRecord,
   count,
+  currency,
   display,
   isoDate,
   oneOf,
@@ -24,6 +25,7 @@ import {
   readPlaces,
   type ParseCtx,
 } from './blocks.ts'
+import { travelerCount } from './cost.ts'
 import { buildDays } from './days.ts'
 import { checkCoordOutliers, lintDayFlow, lintDayOpening, lintUnreferenced } from './lint.ts'
 import { detailIndex } from './resolve.ts'
@@ -51,7 +53,7 @@ const FRONTMATTER = {
     start: { read: isoDate, required: '格式为 YYYY-MM-DD' },
     end: { read: isoDate, required: '格式为 YYYY-MM-DD' },
     travelers: { read: count },
-    currency: { read: text },
+    currency: { read: currency },
     // 拼错的 visibility 不能兜成 public —— 那是把私事发出去；按 private 处理并大声说
     visibility: { read: oneOf(VISIBILITY), level: 'warning', otherwise: '按 private 处理' },
   },
@@ -94,7 +96,7 @@ export function parse(src: string): ParseResult {
 
   const ctx: ParseCtx = {
     bag,
-    travelers: v.travelers ?? 1,
+    travelers: travelerCount(v),
     currency: v.currency,
   }
 

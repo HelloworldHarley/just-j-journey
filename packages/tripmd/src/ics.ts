@@ -7,6 +7,7 @@ import {
   type Trip,
   type TripEvent,
 } from '@jjj/schema'
+import { roundMoneyText } from './cost.ts'
 import { legsOf } from './resolve.ts'
 import { addDays, formatLatLng, formatMinutes, placeQuery } from './values.ts'
 
@@ -202,7 +203,7 @@ function describeEvent(
   if (marks.length) parts.push(marks.join(' · '))
 
   if (ev.timeKind === 'period') parts.push(`时间未定（${ev.timeRaw}）`)
-  if (ev.cost) parts.push(`费用：${ev.cost.raw}`)
+  if (ev.cost) parts.push(`费用：${roundMoneyText(ev.cost.raw)}`) // 与卡片同一取整
   if (ev.booking?.note) parts.push(`预订：${ev.booking.note}`)
 
   if (ev.summary) parts.push(stripMd(ev.summary))

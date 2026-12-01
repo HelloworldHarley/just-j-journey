@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from '../src/parse.ts'
 import { toIcs } from '../src/ics.ts'
+import { edit } from './support/index.ts'
 
 /**
  * .ics 导出的结构合同。这份文件要被 Apple / Google 的解析器吃下去，
@@ -65,5 +66,13 @@ describe('toIcs 结构', () => {
   it('时区随行程走，浮动本地时间配 TZID', () => {
     expect(lines).toContain(`X-WR-TIMEZONE:${trip.timezone}`)
     expect(lines.some((l) => l.startsWith(`DTSTART;TZID=${trip.timezone}:`))).toBe(true)
+  })
+})
+
+describe('toIcs 内容', () => {
+  it('费用行与卡片同一取整：金额取到个位，别的小数不动', () => {
+    const md = edit(load('_example'), 'cost: 约 ¥3000/人', 'cost: 门票 ¥1200.50 × 2（约 1.5 小时）')
+    const unfolded = toIcs(parse(md).trip!, { now: NOW }).replace(/\r\n /g, '')
+    expect(unfolded).toContain('费用：门票 ¥1\\,201 × 2（约 1.5 小时）') // 逗号按 RFC 5545 转义
   })
 })

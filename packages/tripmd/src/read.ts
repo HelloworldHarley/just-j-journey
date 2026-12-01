@@ -1,5 +1,6 @@
 import { isNode, isScalar, LineCounter, parseDocument, type Document } from 'yaml'
 import { DiagnosticBag, suggest } from './diagnostics.ts'
+import { CURRENCY_CODES, currencyCode } from './cost.ts'
 import { normalizeText } from './text.ts'
 import { EVENT_ID_RE, isIsoDate, parseClock, parseDateTime, parseDurationMin, parseLatLng, parseTimeSpec, type TimeSpec } from './values.ts'
 import type { Vocab } from './vocab.ts'
@@ -190,6 +191,15 @@ export const eventId: Reader<string> = (raw, fail, _notice, at) => {
   const s = typeof raw === 'number' ? (at.source() ?? String(raw)) : verbatim(raw)
   if (s !== undefined && EVENT_ID_RE.test(s)) return s
   fail('事件 id（字母或数字开头，只用字母、数字、- 和 _）', '如 `id: kiyomizu-dera`')
+  return undefined
+}
+
+/** 币种：它决定 ¥ 是哪国的钱、没带符号的金额按什么算 —— 认不出就报，不能当没写 */
+export const currency: Reader<string> = (raw, fail) => {
+  const s = matchable(raw)
+  const code = s === undefined ? undefined : currencyCode(s)
+  if (code !== undefined) return code
+  fail('币种代码', `可用：${CURRENCY_CODES.join(' / ')}，或它们的中文名；表外的币种写三个字母的代码`)
   return undefined
 }
 

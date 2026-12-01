@@ -19,8 +19,8 @@ import {
   type RecordSpec,
   type Values,
 } from './read.ts'
-import { parseCost, splitBody } from './cost.ts'
-import type { ParseCtx, PlaceResolver } from './blocks.ts'
+import { splitBody } from './cost.ts'
+import { costOf, type ParseCtx, type PlaceResolver } from './blocks.ts'
 import type { RawDay } from './sections.ts'
 import { stayOfMorning } from './resolve.ts'
 import { addDays, daysBetween, derivedEventIds, isIsoDate, stableId, weekdayOf } from './values.ts'
@@ -245,7 +245,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
         timeRaw: v.time.raw,
         placeId: pid,
         flags: [...new Set(v.flags ?? [])],
-        cost: v.cost ? parseCost(v.cost, ctx.travelers, ctx.currency) : undefined,
+        cost: costOf(ctx, v.cost, at, where),
         booking,
         detailRef,
         summary,

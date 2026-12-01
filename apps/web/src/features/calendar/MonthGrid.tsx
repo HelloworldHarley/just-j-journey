@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { TRANSPORTS, type Day, type Rental, type Stay, type TransportMode, type Trip } from '@jjj/schema'
-import { dayComposition, resolveDetails } from '@jjj/tripmd'
+import { buildBudget, dayComposition, resolveDetails } from '@jjj/tripmd'
 import {
   MONTH_CELL,
   assignLanes,
@@ -12,8 +12,8 @@ import {
   type CellMetrics,
   type RowSegment,
 } from '../../lib/calendar-grid.ts'
-import { buildBudget } from '../../lib/budget.ts'
-import { fmtMoney } from '../../lib/format.ts'
+import { formatMoney } from '../../lib/format.ts'
+import { useBudgetCurrency } from '../../lib/settings.ts'
 import { CompositionBar } from '../../components/CompositionBar.tsx'
 import { iconFor } from '../../lib/icons.tsx'
 
@@ -39,11 +39,12 @@ export function MonthGrid({
 }) {
   // 网格/泳道/预算模型全在这里现算，跟 trip 一起 memo ——
   // 翻页/切模式/切租车底色都会重渲染日历，这些跟页码无关的模型不该跟着算
+  const budgetCurrency = useBudgetCurrency()
   const model = useMemo(() => {
     const reservations = [...trip.stays, ...trip.rentals]
     const range = tripCalendarRange(trip.dates, reservations)
     const grid = buildMonthGrid(range.start, range.end)
-    const budget = buildBudget(trip)
+    const budget = buildBudget(trip, budgetCurrency)
     const dayByDate = new Map(trip.days.map((d) => [d.date, d]))
     const budgetByDate = new Map(budget.byDay.map((b) => [b.date, b.total]))
     // 长途换乘点：当天第一张带票面的卡（首次引用、长途里有交通）。取 / 还车没有票面，天然不在其中
@@ -80,7 +81,7 @@ export function MonthGrid({
       clipSpanToGrid(grid, reservationToTimed(res)).map((seg) => ({ seg, res, lane, accent })),
     )
     return { grid, dayByDate, budgetByDate, transferByDate, currency: budget.currency, bars, metrics: cellMetrics(stayDepth, rentalDepth) }
-  }, [trip])
+  }, [trip, budgetCurrency])
   const { grid, dayByDate, budgetByDate, transferByDate, currency, bars, metrics } = model
 
   return (
@@ -231,7 +232,7 @@ function Cell({
         </span>
         {!compact && budget !== undefined && budget > 0 && (
           <span className="tnum tint-faved hidden text-[10px] sm:inline">
-            {fmtMoney(budget, currency)}
+            {formatMoney(budget, currency)}
           </span>
         )}
       </div>

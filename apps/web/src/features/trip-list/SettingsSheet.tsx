@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Moon, Pipette, RotateCcw, Sun, SunMoon, X } from 'lucide-react'
 import { CATEGORIES, CATEGORIES_BY_KIND, type KindKey } from '@jjj/schema'
+import { CURRENCIES, CURRENCY_CODES, isCurrencyCode } from '@jjj/tripmd'
 import { segItem } from '../../components/Segmented.tsx'
 import {
   DEFAULT_PALETTE,
@@ -310,6 +311,28 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           </div>
         </Section>
 
+        {/* 预算主币种（D2）：别的币种单列在「另有」，不换算 —— 汇率留给编辑模式 */}
+        <Section title="预算">
+          <label className="flex items-center gap-3 rounded-xl bg-raised px-3.5 py-2.5">
+            <span className="shrink-0 text-[13.5px] font-medium text-ink">主币种</span>
+            <span className="min-w-0 flex-1 truncate text-[11.5px] text-graphite">其他币种单列，不换算</span>
+            <select
+              value={settings.budgetCurrency}
+              onChange={(e) => {
+                const v = e.target.value
+                updateSettings({ budgetCurrency: isCurrencyCode(v) ? v : 'trip' })
+              }}
+              className="shrink-0 rounded-lg bg-sunken px-2 py-1 text-[12.5px] text-ink"
+            >
+              <option value="trip">跟随行程</option>
+              {CURRENCY_CODES.map((c) => (
+                <option key={c} value={c}>
+                  {CURRENCIES[c].zh} {c}
+                </option>
+              ))}
+            </select>
+          </label>
+        </Section>
       </div>
     </div>
   )

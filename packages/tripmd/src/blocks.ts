@@ -2,6 +2,7 @@ import {
   TRANSPORT_ENDS,
   type CategoryKey,
   type Constraint,
+  type Cost,
   type Place,
   type Transport,
   type Trip,
@@ -29,7 +30,7 @@ import {
   type RecordSpec,
   type Values,
 } from './read.ts'
-import { parseCost } from './cost.ts'
+import { readCost } from './cost.ts'
 import type { Fence } from './sections.ts'
 import { CATEGORY, CONSTRAINT_KIND, TRANSPORT_END, TRANSPORT_MODE } from './vocab.ts'
 import { DEFAULT_MINUTE, allocPlaceId, placeKey } from './values.ts'
@@ -42,11 +43,19 @@ import { DEFAULT_MINUTE, allocPlaceId, placeKey } from './values.ts'
  * 除了 places 这张会被事件引用继续长大的表，这里没有跨块状态。
  */
 
-/** 解析期共享的少量上下文 —— 金额换算要用的人数与默认币种 */
+/** 解析期共享的少量上下文 —— 金额换算要用的人数与行程币种 */
 export interface ParseCtx {
   bag: DiagnosticBag
   travelers: number
   currency: string | undefined
+}
+
+/** 读一条 `cost`：没认出金额照样留着原文（卡片照常显示），只是不进统计 —— 这件事要说出来，指到 cost 那一行 */
+export function costOf(ctx: ParseCtx, raw: string | undefined, at: Cursor, where: string): Cost | undefined {
+  if (raw === undefined) return undefined
+  const { cost, problem } = readCost(raw, ctx.travelers, ctx.currency)
+  if (problem) ctx.bag.warn(at.lineOf('cost'), `${where}的费用「${cost.raw}」${problem.message}`, problem.hint)
+  return cost
 }
 
 // ── 字段表 ──────────────────────────────────────────────────────
@@ -369,8 +378,6 @@ export function readFrontBlocks(
   resolvePlaceRef: PlaceResolver,
 ): FrontBlocks {
   const { bag } = ctx
-  const cost = (raw: string | undefined) =>
-    raw ? parseCost(raw, ctx.travelers, ctx.currency) : undefined
 
   const reservationOf = (
     v: Values<ReturnType<typeof reservationFields>>,
@@ -383,7 +390,7 @@ export function readFrontBlocks(
       bag.error(at.lineOf('to'), `${where}的结束时刻不晚于开始时刻`)
       return null
     }
-    return { what: v.what, platform: v.platform, from, to, cost: cost(v.cost), refund: v.refund, note: v.note }
+    return { what: v.what, platform: v.platform, from, to, cost: costOf(ctx, v.cost, at, where), refund: v.refund, note: v.note }
   }
 
   // 事件 detail: 引用的名字空间 —— 三个前置块共享。
@@ -414,7 +421,7 @@ export function readFrontBlocks(
     eachRecord(bag, v.transport, `${where}的 transport `, (r, a, j) => {
       transports.push(readTransport(bag, a, r, `${where}第 ${j + 1} 条交通`))
     })
-    journeys.push({ what: v.what, cost: cost(v.cost), transports })
+    journeys.push({ what: v.what, cost: costOf(ctx, v.cost, at, where), transports })
   })
 
   const stays: Trip['stays'] = []

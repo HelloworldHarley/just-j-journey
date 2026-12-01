@@ -100,7 +100,8 @@ export type TimeParse =
   | { ok: false; message: string; hint?: string }
 
 const ALLDAY = /^(all[\s-]?day|allday|全天|整天)$/i
-const RANGE_SEP = /\s*[-–—~～]\s*|\s+(?:至|到)\s+/
+/** 区间的分隔符：时段 `18:25–18:55` 与金额 `$250–400` 共用一份 */
+export const RANGE_SEP = /\s*[-–—~～]\s*|\s+(?:至|到)\s+/
 
 export function parseTimeSpec(rawInput: string): TimeParse {
   const raw = normalizeText(String(rawInput))
