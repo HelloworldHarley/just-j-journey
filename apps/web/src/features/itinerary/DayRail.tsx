@@ -1,7 +1,8 @@
 import type { Day } from '@jjj/schema'
 import { dayComposition } from '@jjj/tripmd'
-import { shortDate } from '../../lib/format.ts'
+import { dayLabel, shortDate } from '../../lib/format.ts'
 import { CompositionBar } from '../../components/CompositionBar.tsx'
+import { useActiveSection, type ScrollSpy } from '../../lib/useScrollSpy.ts'
 
 /**
  * 左侧日程轨。
@@ -11,18 +12,12 @@ import { CompositionBar } from '../../components/CompositionBar.tsx'
  * Day 5 一半粉的是吃完就走。和首页卡片上那组竖条是同一套语言。
  *
  * 竖线在已走过的天数上填成实色，像进度条 —— 这是「天数在推进」的直观表达。
+ *
+ * 高亮从滚动侦测直接订阅：滚过一天只有这条轨重渲染，列表本身不动。
+ * 筛选藏掉的天照样列着 —— 点它会跳到下一个看得见的天（D9，规则在 list-filter.ts 的 jumpTarget）。
  */
-export function DayRail({
-  days,
-  activeIndex,
-  todayDate,
-  onJump,
-}: {
-  days: Day[]
-  activeIndex: number
-  todayDate: string
-  onJump: (index: number) => void
-}) {
+export function DayRail({ days, spy, todayDate }: { days: Day[]; spy: ScrollSpy; todayDate: string }) {
+  const activeIndex = useActiveSection(spy)
   return (
     <nav aria-label="按天跳转">
       <ol className="relative">
@@ -50,7 +45,7 @@ export function DayRail({
               )}
               <button
                 type="button"
-                onClick={() => onJump(i)}
+                onClick={() => spy.jumpTo(i)}
                 aria-current={active ? 'true' : undefined}
                 className="group flex w-full items-start gap-2.5 py-2 text-left"
               >
@@ -72,7 +67,7 @@ export function DayRail({
                         active ? 'text-ink' : 'text-graphite group-hover:text-soft'
                       }`}
                     >
-                      Day {day.index}
+                      {dayLabel(day.index)}
                     </span>
                     {isToday && (
                       <span className="h-[5px] w-[5px] rounded-full bg-[var(--tight)]" title="今天" />
@@ -102,7 +97,6 @@ function DayCompositionStrip({ day, dim }: { day: Day; dim: boolean }) {
   return (
     <CompositionBar
       comp={acc}
-      total={acc.play + acc.food + acc.other || 1}
       className={`mt-1.5 h-[3px] w-full rounded-full transition-opacity ${
         dim ? 'opacity-45' : 'opacity-100'
       }`}

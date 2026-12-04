@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Day, Rental, TripEvent } from '@jjj/schema'
 import {
+  nowLinePct,
+  weekPageCount,
+  weekPageDays,
+  weekPageOf,
   POINT_H,
   POINT_MIN,
   PX_PER_HOUR,
@@ -122,12 +126,26 @@ describe('rentalBandForColumn', () => {
     expect(b.bottomPct).toBeLessThan(100)
   })
 
-  it('整段落在轴外时钳到边界并标记，不报错也不出现负高度', () => {
+  it('整段落在轴外：不产出带（曾产出一条零高度的带，照样渲染一个空 div）', () => {
     const night = rental('2026-10-02', 2 * 60, '2026-10-02', 5 * 60)
-    const b = rentalBandForColumn(night, '2026-10-02', axis)!
-    expect(b.topPct).toBe(0)
-    expect(b.bottomPct).toBe(0)
-    expect(b.clampedTop).toBe(true)
+    expect(rentalBandForColumn(night, '2026-10-02', axis)).toBeNull()
+  })
+
+  it('轴跨午夜、凌晨还车：前一天那列只铺到还车时刻，不铺到轴底（#41）', () => {
+    // 轴 20:00–28:00，10-03 01:00 还车 → 10-02 那列铺到 25:00 =（25−20）/ 8 = 62.5%
+    const lateAxis: WeekAxis = { from: 20 * 60, to: 28 * 60 }
+    const r2 = rental('2026-10-01', 10 * 60, '2026-10-03', 60)
+    expect(rentalBandForColumn(r2, '2026-10-02', lateAxis)!.bottomPct).toBeCloseTo(62.5, 6)
+    // 还车那天的列从 20:00 起，01:00 早已过去 —— 没有带，而不是一条零高度的带
+    expect(rentalBandForColumn(r2, '2026-10-03', lateAxis)).toBeNull()
+  })
+
+  it('轴跨午夜、凌晨取车：取车日前一天那列的午夜之后照样有车', () => {
+    const lateAxis: WeekAxis = { from: 20 * 60, to: 28 * 60 }
+    const r3 = rental('2026-10-03', 2 * 60, '2026-10-04', 12 * 60)
+    const b = rentalBandForColumn(r3, '2026-10-02', lateAxis)!
+    expect(b.topPct).toBeCloseTo(((26 - 20) / 8) * 100, 6)
+    expect(b.bottomPct).toBe(100)
   })
 
   it('取车即还车的零长度区间不产出带', () => {
@@ -164,5 +182,40 @@ describe('像素换算层', () => {
     expect(laneSlot(0, 2)).toEqual({ leftPct: 0, widthPct: 50 })
     expect(laneSlot(1, 2)).toEqual({ leftPct: 50, widthPct: 50 })
     expect(laneSlot(0, 1)).toEqual({ leftPct: 0, widthPct: 100 })
+  })
+})
+
+describe('nowLinePct：「现在」那条线画在哪一列的哪', () => {
+  const day: WeekAxis = { from: 8 * 60, to: 22 * 60 }
+  const late: WeekAxis = { from: 18 * 60, to: 26 * 60 }
+
+  it('今天那一列、在轴内 → 按分钟换算；轴外 → 不画', () => {
+    expect(nowLinePct('2026-10-02', '2026-10-02', 15 * 60, day)).toBeCloseTo(50, 6)
+    expect(nowLinePct('2026-10-02', '2026-10-02', 7 * 60, day)).toBeNull()
+    expect(nowLinePct('2026-10-01', '2026-10-02', 15 * 60, day)).toBeNull()
+  })
+
+  it('轴跨午夜、此刻是凌晨：画在前一天那一列的 24 点之后（曾只看今天那列，过了午夜线就没了）', () => {
+    // 10-03 00:30 → 10-02 列的 24:30 =（24.5 − 18）/ 8
+    expect(nowLinePct('2026-10-02', '2026-10-03', 30, late)).toBeCloseTo((6.5 / 8) * 100, 6)
+    expect(nowLinePct('2026-10-03', '2026-10-03', 30, late)).toBeNull()
+  })
+})
+
+describe('周视图分页：按行程顺序 7 天一页', () => {
+  const days = Array.from({ length: 9 }, (_, i) => ({ date: `2026-10-${String(i + 1).padStart(2, '0')}` }))
+
+  it('页数、某天在第几页（不在行程里为 null）', () => {
+    expect(weekPageCount(9)).toBe(2)
+    expect(weekPageCount(0)).toBe(1)
+    expect(weekPageOf(days, '2026-10-07')).toBe(0)
+    expect(weekPageOf(days, '2026-10-08')).toBe(1)
+    expect(weekPageOf(days, '2026-11-01')).toBeNull()
+  })
+
+  it('第几页的那几天；页码越界钳到两头（行程变短后留下的旧页码）', () => {
+    expect(weekPageDays(days, 1).map((d) => d.date)).toEqual(['2026-10-08', '2026-10-09'])
+    expect(weekPageDays(days, 5)).toEqual(weekPageDays(days, 1))
+    expect(weekPageDays(days, -1)).toEqual(weekPageDays(days, 0))
   })
 })

@@ -1,4 +1,4 @@
-import { CATEGORIES, KINDS, type CategoryKey } from '@jjj/schema'
+import { CATEGORIES, KINDS, type CategoryKey, type KindKey } from '@jjj/schema'
 import { iconFor } from '../lib/icons.tsx'
 
 /**
@@ -55,12 +55,22 @@ export function CategoryChip({
 }
 
 /**
- * 把族色注入 CSS 变量，供圆片、卡片左边条、条目行共用。
- * 指向 :root 上的可覆盖变量而非写死色值 —— 用户自定义配色时组件零改动。
- * 事务族无色，返回空对象（消费方自备中性兜底）。
+ * 类别 → 颜色，全站只有这两个入口：元素级用 kindVars，单个色值用 kindColor。
+ *
+ * kindVars 把族色成对注入 CSS 变量（--grp / --grp-dark，由 .grp-* / .cal-block 的 --grp-cur 挑深浅档），
+ * 供圆片、卡片左边条、日历方块共用。指向 :root 上的可覆盖变量而非写死色值 —— 用户自定义配色时组件零改动。
+ * 事务族没有族色：落到中性的 --fog（深浅两档都合适），实色底上的字改用墨色 —— 白字压在米灰上看不清。
  */
 export function kindVars(category: CategoryKey): React.CSSProperties {
   const v = KINDS[CATEGORIES[category].kind].cssVar
-  if (!v) return {}
+  if (!v) return { '--grp': 'var(--fog)', '--grp-dark': 'var(--fog)', '--grp-ink': 'var(--ink)' } as React.CSSProperties
   return { '--grp': `var(${v})`, '--grp-dark': `var(${v}-dark)` } as React.CSSProperties
+}
+
+/**
+ * 族的实色，直接当 background / color 用（成对的 --t-* 令牌，深色模式自己换档）。
+ * 事务没有族色，退到「其他」组的灰 —— 预算条这类必须有颜色的地方用它
+ */
+export function kindColor(kind: KindKey): string {
+  return KINDS[kind].cssVar ? `var(--t-${kind})` : 'var(--t-other)'
 }

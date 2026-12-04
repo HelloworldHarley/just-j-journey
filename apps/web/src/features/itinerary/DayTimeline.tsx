@@ -26,7 +26,7 @@ import type { Favorites } from '../../data/useFavorites.ts'
 import { iconFor } from '../../lib/icons.tsx'
 import { CategoryChip, kindVars } from '../../components/CategoryChip.tsx'
 import { TransportTimeline } from './TransportTimeline.tsx'
-import { formatDurationZh, formatMinutes } from '../../lib/format.ts'
+import { formatDurationZh, formatMinutes, shortDate } from '../../lib/format.ts'
 import { CostText, RentalModule, StayModule } from './modules.tsx'
 import { MapLinkButton } from '../../components/MapLinkButton.tsx'
 import { Markdown } from '../../components/Markdown.tsx'
@@ -148,7 +148,7 @@ function EventCard({
   const bookingNotes =
     event.booking && event.booking.status !== 'none'
       ? [
-          event.booking.deadline ? `预订截止 ${event.booking.deadline}` : undefined,
+          event.booking.deadline ? `预订截止 ${shortDate(event.booking.deadline)}` : undefined,
           event.booking.note,
         ].filter((n): n is string => Boolean(n))
       : []
@@ -164,7 +164,7 @@ function EventCard({
   return (
     <article
       id={event.id}
-      className={`grid scroll-mt-[6.75rem] overflow-hidden rounded-xl border px-4 py-3.5 transition-colors ${
+      className={`grid scroll-mt-[var(--chrome-h)] overflow-hidden rounded-xl border px-4 py-3.5 transition-colors ${
         /*
           事务卡也走 grp-card：misc 没注入 --grp，底色落到 --fog 兜底 ——
           正好是「白与米黄的中间色」。纯白反而比彩色粉彩更扎眼。
@@ -227,14 +227,13 @@ function EventCard({
           </div>
         </div>
 
-        {/* 第二行：英文地址 ……金色预算（租车卡的预算在模块右上角，这里不重复） */}
+        {/* 第二行：英文地址 ……金色预算（租车卡、入住卡的钱在各自模块的头部，这里不重复 —— D6） */}
         {(place || (event.cost && !rental)) && (
           <div className="mt-0.5 flex items-baseline justify-between gap-3">
             <span className="min-w-0 truncate text-[12px] text-graphite">
               {place ? placeQuery(place) : ''}
             </span>
             {event.cost && !rental && <CostText cost={event.cost} />}
-            {!event.cost && stay?.cost && <CostText cost={stay.cost} />}
           </div>
         )}
 
@@ -316,7 +315,7 @@ function VariantList({ variants }: { variants: TripEvent['variants'] }) {
         <div
           key={i}
           className="overflow-hidden rounded-md border-l-2 bg-[var(--paper-sunken)]"
-          style={{ borderLeftColor: 'var(--grp, var(--fog))' }}
+          style={{ borderLeftColor: 'var(--grp-cur)' }}
         >
           <button
             type="button"

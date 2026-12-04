@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayBarLayout } from './day-bars.ts'
+import { BAR_MIN_PCT, dayBarHeights, dayBarLayout } from './day-bars.ts'
 
 describe('dayBarLayout', () => {
   it('短行程条宽触顶 20px', () => {
@@ -19,5 +19,37 @@ describe('dayBarLayout', () => {
   it('窄屏块宽 80，宽屏 104', () => {
     expect(dayBarLayout(5, true).blockW).toBe(80)
     expect(dayBarLayout(5, false).blockW).toBe(104)
+  })
+
+  it('条宽 + 缝隙永远放得下：放不下时块变宽，而不是让 flex 把条压到 3px 以下（#40）', () => {
+    // 曾经块宽写死：一个月的行程在窄屏上需要 31×3 + 30 = 123px，块只有 80px，条被挤到 1.6px
+    for (const narrow of [true, false]) {
+      for (let n = 1; n <= 100; n++) {
+        const { blockW, gap, barW } = dayBarLayout(n, narrow)
+        expect(n * barW + (n - 1) * gap).toBeLessThanOrEqual(blockW + 1e-9)
+        if (n * 3 + (n - 1) * gap <= 2 * (narrow ? 80 : 104)) expect(barW).toBeGreaterThanOrEqual(3)
+      }
+    }
+    expect(dayBarLayout(31, true).blockW).toBe(31 * 3 + 30)
+  })
+
+  it('块最多加宽到两倍：再长的行程条才变细，不把标题那一栏挤没', () => {
+    expect(dayBarLayout(78, true).blockW).toBe(160)
+    expect(dayBarLayout(78, false).blockW).toBe(208)
+    expect(dayBarLayout(78, true).barW).toBeLessThan(3)
+  })
+})
+
+describe('dayBarHeights', () => {
+  it('最长的一天顶满；最短也有 BAR_MIN_PCT，不缩成看不清的线', () => {
+    expect(dayBarHeights([{ span: 600 }, { span: 300 }, { span: 0 }])).toEqual([
+      100,
+      BAR_MIN_PCT + (100 - BAR_MIN_PCT) / 2,
+      BAR_MIN_PCT,
+    ])
+  })
+
+  it('一天都没有安排：全部落在下限，不除以零', () => {
+    expect(dayBarHeights([{ span: 0 }, { span: 0 }])).toEqual([BAR_MIN_PCT, BAR_MIN_PCT])
   })
 })

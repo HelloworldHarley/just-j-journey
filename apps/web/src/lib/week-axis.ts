@@ -1,5 +1,5 @@
 import type { Day, Rental } from '@jjj/schema'
-import { MIN_PER_DAY, daySpan } from '@jjj/tripmd'
+import { MIN_PER_DAY, daySpan, daysBetween } from '@jjj/tripmd'
 
 /**
  * 周视图的纵轴数学 —— 分钟换成百分比，组件只管画。
@@ -8,6 +8,29 @@ import { MIN_PER_DAY, daySpan } from '@jjj/tripmd'
  * 夜生活多的行程往后延。写死 00:00–24:00 的话，
  * 一天里真正有事的那 12 小时会被压成半屏。
  */
+
+/**
+ * 一页放几天。按**行程顺序**分页，不按自然周边界切：
+ * 西雅图 10/01（周四）–10/05（周一）会被自然周切成两页，
+ * 第一页空 4 格、第二页空 6 格 —— 一趟 5 天的行程看起来像散落在两周里。
+ */
+export const WEEK_PAGE_DAYS = 7
+
+export function weekPageCount(dayCount: number): number {
+  return Math.max(1, Math.ceil(dayCount / WEEK_PAGE_DAYS))
+}
+
+/** 这一天（按日期）落在第几页；不在行程里为 null */
+export function weekPageOf(days: readonly { date: string }[], date: string): number | null {
+  const i = days.findIndex((d) => d.date === date)
+  return i < 0 ? null : Math.floor(i / WEEK_PAGE_DAYS)
+}
+
+/** 第 page 页的那几天（page 越界时钳到最后一页） */
+export function weekPageDays<T>(days: readonly T[], page: number): T[] {
+  const p = Math.min(Math.max(0, page), weekPageCount(days.length) - 1)
+  return days.slice(p * WEEK_PAGE_DAYS, (p + 1) * WEEK_PAGE_DAYS)
+}
 
 /** 轴至少这么宽，否则只有一两个事件的一页会被拉成巨型方块 */
 const MIN_SPAN_MIN = 8 * 60
@@ -59,6 +82,16 @@ export const POINT_H = 18
 /** POINT_H 换算成分钟 —— 分道时按屏幕上真正占的高度算，而不是名义时长 0 */
 export const POINT_MIN = Math.round((POINT_H / PX_PER_HOUR) * 60)
 
+/** 列头（Day N + 日期）的高度；左侧刻度栏顶上留同样高的空 */
+export const HEADER_H = 46
+/** 全天事件一行的高度 */
+const ALLDAY_ROW_H = 20
+
+/** 全天事件带的高度：一行都没有就不占地方，有就按最多的那一列算、底下留 8px */
+export function alldayBandH(rows: number): number {
+  return rows === 0 ? 0 : rows * ALLDAY_ROW_H + 8
+}
+
 /** 轴的总像素高 */
 export function axisHeightPx(axis: WeekAxis): number {
   return ((axis.to - axis.from) / 60) * PX_PER_HOUR
@@ -87,38 +120,42 @@ export function minuteToPct(minute: number, axis: WeekAxis): number {
   return Math.min(100, Math.max(0, pct))
 }
 
-/** 租车底色在某一列里的上下缘（百分比）。clamped 表示那一端被轴切掉了。 */
+/**
+ * 「现在」那条红线在这一列的位置（百分比），不画为 null。
+ * 与事件、租车底色同一个约定：轴跨午夜时，一列的下半截是第二天凌晨 ——
+ * 所以凌晨 00:30 的线画在**前一天**那一列的 24:30 处（曾只看今天那列，一过午夜线就没了）
+ */
+export function nowLinePct(columnDate: string, today: string, nowMinute: number, axis: WeekAxis): number | null {
+  const m = daysBetween(columnDate, today) * MIN_PER_DAY + nowMinute
+  return m >= axis.from && m <= axis.to ? minuteToPct(m, axis) : null
+}
+
+/** 租车底色在某一列里的上下缘（百分比） */
 export interface RentalBand {
   topPct: number
   bottomPct: number
-  clampedTop: boolean
-  clampedBottom: boolean
 }
 
 /**
- * 某一天这辆车占据的时段：
- * 取车日 `[取车时刻, 当天结束]`、中间日整列、还车日 `[当天开始, 还车时刻]`、
- * 单日租车 `[取, 还]`；这天不在租期内返回 null。
+ * 某一列上这辆车占据的时段。
+ *
+ * 一列画的不只是那一天的 00:00–24:00：轴跨午夜时（夜游行程，轴到 26:00），
+ * 列的下半截是**第二天凌晨** —— 与事件的画法同一个约定。所以把租期换算成以这一列 00:00 为原点的分钟数，
+ * 和这一列的轴窗口 [from, to] 取交集即可，取车日、中间日、还车日、跨午夜不用分情况：
+ * 凌晨 1 点还车，前一天那列铺到 25:00 为止（曾一直铺到轴底）；凌晨 2 点取车，前一天那列的 26:00 起就有车；
+ * 交集为空（整段在轴外、或还车时刻早于这一列的轴起点）就是没有带，不产出零高度的空带。
  */
 export function rentalBandForColumn(
   rental: Rental,
   columnDate: string,
   axis: WeekAxis,
 ): RentalBand | null {
-  if (columnDate < rental.from.date || columnDate > rental.to.date) return null
-
-  const startMin = columnDate === rental.from.date ? rental.from.minute : 0
-  // 「铺到列底」的列底是轴底，不是 24:00 —— 轴可以 > 1440（跨午夜时拉长），
-  // 只铺到 1440 会在午夜刻度处留一截没底色的空白，而那段人明明还有车
-  const endMin = columnDate === rental.to.date ? rental.to.minute : Math.max(MIN_PER_DAY, axis.to)
-  if (endMin <= startMin) return null
-
-  return {
-    topPct: minuteToPct(startMin, axis),
-    bottomPct: minuteToPct(endMin, axis),
-    clampedTop: startMin < axis.from,
-    clampedBottom: endMin > axis.to,
-  }
+  const start = daysBetween(columnDate, rental.from.date) * MIN_PER_DAY + rental.from.minute
+  const end = daysBetween(columnDate, rental.to.date) * MIN_PER_DAY + rental.to.minute
+  const top = Math.max(start, axis.from)
+  const bottom = Math.min(end, axis.to)
+  if (bottom <= top) return null
+  return { topPct: minuteToPct(top, axis), bottomPct: minuteToPct(bottom, axis) }
 }
 
 /** 一辆车在这一页所有列上的底色带 */

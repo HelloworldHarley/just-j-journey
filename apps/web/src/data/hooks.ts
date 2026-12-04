@@ -42,7 +42,11 @@ export function useSpace(): UseQueryResult<Space | null> {
   return useQuery({ queryKey: ['space'], queryFn: () => repo.getSpace() })
 }
 
-/** 首页开关：改一份行程的 visibility，成功后首页列表与那份行程都重新读（仓库已丢掉它的缓存） */
+/**
+ * 首页开关：改一份行程的 visibility，成功后首页列表与那份行程都重新读（仓库已丢掉它的缓存）。
+ * 重新读完才算这次改动结束（onSuccess 返回那个 Promise）—— 否则按钮先解除禁用、还显示着旧状态，
+ * 新数据到了再跳一下
+ */
 export function useSetVisibility(): UseMutationResult<void, Error, { id: string; visibility: Visibility }> {
   const repo = useRepository()
   const qc = useQueryClient()
@@ -51,9 +55,10 @@ export function useSetVisibility(): UseMutationResult<void, Error, { id: string;
       if (!repo.setVisibility) throw new Error('这个数据源没有写路径')
       return repo.setVisibility(id, visibility)
     },
-    onSuccess: (_result, { id }) => {
-      void qc.invalidateQueries({ queryKey: ['trips'] })
-      void qc.invalidateQueries({ queryKey: ['trip', id] })
-    },
+    onSuccess: (_result, { id }) =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['trips'] }),
+        qc.invalidateQueries({ queryKey: ['trip', id] }),
+      ]),
   })
 }

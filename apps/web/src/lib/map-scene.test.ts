@@ -215,6 +215,28 @@ describe('pinOffsets', () => {
     expect(off.get(stopKey(1, 3))).toEqual([0, 12])
     expect(off.get(stopKey(1, 2))).toEqual([0, 0])
   })
+
+  it('相距不到容差、却恰好落在量化格两边的两枚也算重合（#42）', () => {
+    // 曾按 round(坐标 / 容差) 分格：47.6205049 与 47.6205051 只差 0.02 米，却分进两格，两枚完全叠住
+    const a: [number, number] = [-122.3, 47.6205049]
+    const b: [number, number] = [-122.3, 47.6205051]
+    const paths = dayPaths(trip([day(1, [ev('e1', 'a'), ev('e2', 'b')])], [place('a', a), place('b', b)]))
+    const off = pinOffsets(paths)
+    expect(off.get(stopKey(1, 1))).toEqual([0, -12])
+    expect(off.get(stopKey(1, 2))).toEqual([0, 12])
+  })
+
+  it('重合是传递的：一串彼此挨着的点散成一簇', () => {
+    const base = -122.3
+    // 两头的点彼此超出容差，只靠中间那枚连起来；中间那枚故意排在最后 —— 合并时得找到各自的根，不能直接改父节点
+    const pts: [number, number][] = [0, 1.6e-5, 0.8e-5].map((d) => [base + d, 47.6])
+    const paths = dayPaths(
+      trip([day(1, [ev('e1', 'a'), ev('e2', 'b'), ev('e3', 'c')])], [place('a', pts[0]!), place('b', pts[1]!), place('c', pts[2]!)]),
+    )
+    const off = pinOffsets(paths)
+    // 三枚同一簇：都排到半径 12/sin(60°) 的圆上，没有一枚留在原位
+    for (const seq of [1, 2, 3]) expect(Math.hypot(...off.get(stopKey(1, seq))!)).toBeCloseTo(13.86, 2)
+  })
 })
 
 describe('sceneBounds', () => {

@@ -1,5 +1,5 @@
 import type { Leg, Trip } from '@jjj/schema'
-import { COORD_EPS, decodePolyline, legsOf } from '@jjj/tripmd'
+import { decodePolyline, legsOf, sameCoord } from '@jjj/tripmd'
 
 /**
  * 地图视图的场景模型 —— 纯函数，零依赖 maplibre，组件只画。
@@ -148,13 +148,29 @@ export function stopKey(dayIndex: number, seq: number): string {
   return `${dayIndex}:${seq}`
 }
 
-/** pin 直径 22px，留 2px 缝 —— 相邻两枚圆心差这么多就恰好不叠 */
-const PIN_GAP = 24
+/**
+ * 地图上的颜色不随主题变 —— 全都压在底图上，与页面的深浅档无关。
+ * pin、旗子、路线、箭头的描边共用一种米白：彩色底图上靠它把天色托出来
+ */
+export const MAP_COLORS = {
+  halo: '#fffdf6',
+  /** 瓦片不可达时的兜底纸底 */
+  paper: '#f1e9d2',
+  /** 3d 档的建筑挤出 */
+  building: '#d9d0be',
+  /** 起点旗的黑格 / 白格 */
+  flagInk: '#1d1a14',
+  flagCloth: '#fdfcf7',
+} as const
 
-/** pin 直径。与 `index.css` 的 `.map-pin` 同步 —— 那边改了这边要跟 */
+/** pin 直径。`index.css` 的 `.map-pin` 读 MapView 注入的 --pin-size，不另写一份 */
 export const PIN_SIZE = 22
+/** 相邻两枚 pin 留 2px 缝 —— 圆心差这么多就恰好不叠 */
+const PIN_GAP = PIN_SIZE + 2
+/** 方向箭头的边长：约 pin 直径的 3/4，比 pin 小一号才读得出主次 */
+export const ARROW_SIZE = Math.round(PIN_SIZE * 0.75)
 /** 起点旗的边长：pin 的 1.5 倍。它不是一枚标签，是插在 pin 上的一面旗 */
-export const FLAG_SIZE = 33
+export const FLAG_SIZE = PIN_SIZE * 1.5
 /** 旗杆插进 pin 的深度：留 0 就成了「叠在上面」，插进去才像插着 */
 const FLAG_BITE = 7
 
@@ -183,17 +199,23 @@ export function startFlagOffset(base: [number, number]): [number, number] {
  *   正上方起顺时针，顺序按 (天, 序号) 固定。
  */
 export function pinOffsets(paths: DayPath[]): Map<string, [number, number]> {
-  const clusters = new Map<string, string[]>()
-  for (const p of paths) {
-    for (const s of p.stops) {
-      // 量化到容差格：同格即视为重合。相邻格的边界抖动不值得处理 ——
-      // 差一个格的两枚 pin 本来就画在同一个像素上，谁跟谁一组都对
-      const k = `${Math.round(s.coord[0] / COORD_EPS)},${Math.round(s.coord[1] / COORD_EPS)}`
-      const list = clusters.get(k)
-      if (list) list.push(stopKey(p.dayIndex, s.seq))
-      else clusters.set(k, [stopKey(p.dayIndex, s.seq)])
+  // 按距离聚：两两比一遍（一趟行程几百枚 pin，O(n²) 无所谓），容差之内的连成一簇，重合是传递的。
+  // 曾按 round(坐标 / 容差) 分格 —— 只差几厘米、恰好落在格线两边的两枚分进两格，照样叠死
+  const all = paths.flatMap((p) => p.stops.map((s) => ({ key: stopKey(p.dayIndex, s.seq), coord: s.coord })))
+  const root = all.map((_, i) => i)
+  const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i]!)))
+  for (let i = 0; i < all.length; i++) {
+    for (let j = i + 1; j < all.length; j++) {
+      if (sameCoord(all[i]!.coord, all[j]!.coord)) root[find(j)] = find(i)
     }
   }
+  const clusters = new Map<number, string[]>()
+  all.forEach((s, i) => {
+    const r = find(i)
+    const list = clusters.get(r)
+    if (list) list.push(s.key)
+    else clusters.set(r, [s.key])
+  })
 
   const out = new Map<string, [number, number]>()
   for (const members of clusters.values()) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Transport } from '@jjj/schema'
 import { makeTransport } from '@jjj/tripmd/test-support'
-import { segFlyDurations } from './segment-durations.ts'
+import { segFlyDurations, ticketSegments } from './segment-durations.ts'
 
 const t = (over: Partial<Transport>): Transport => makeTransport(over)
 
@@ -56,5 +56,28 @@ describe('segFlyDurations', () => {
       t({ durationMin: 400, stops: [stop({ legMin: 500, waitMin: 60 })] }),
     )
     expect(r).toEqual([500, null])
+  })
+})
+
+describe('ticketSegments', () => {
+  it('直飞：一段，首尾同一段用大时刻的宽度，线上不写用时（全程在头行）', () => {
+    expect(ticketSegments(t({ durationMin: 120 }))).toEqual([{ kind: 'fly', grow: 120, label: '', minW: '4.75rem' }])
+  })
+
+  it('中转：行进 / 停留交替；不知道的时长按 3 小时 / 1 小时占位宽度，停留写「—」', () => {
+    const segs = ticketSegments(t({ stops: [stop({ airport: 'SEA', legMin: 170 })] }))
+    expect(segs.map((s) => [s.kind, s.grow, s.label, s.minW])).toEqual([
+      ['fly', 170, '2h50m', '4.75rem'],
+      ['wait', 60, '—', '4.5rem'],
+      ['fly', 180, '', '4.75rem'],
+    ])
+  })
+
+  it('异地中转（再出发是另一个站）留宽一点放两个站名；中间的行进段只压着小时刻', () => {
+    const segs = ticketSegments(
+      t({ stops: [stop({ airport: 'A', depAirport: 'B', waitMin: 90 }), stop({ airport: 'C', waitMin: 60 })] }),
+    )
+    expect(segs.map((s) => s.minW)).toEqual(['4.75rem', '8rem', '3rem', '4.5rem', '4.75rem'])
+    expect(segs[1]!.label).toBe('1h30m')
   })
 })

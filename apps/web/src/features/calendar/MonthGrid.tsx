@@ -5,6 +5,7 @@ import {
   MONTH_CELL,
   assignLanes,
   buildMonthGrid,
+  laneDepth,
   cellMetrics,
   clipSpanToGrid,
   reservationToTimed,
@@ -15,6 +16,7 @@ import {
 import { formatMoney } from '../../lib/format.ts'
 import { useBudgetCurrency } from '../../lib/settings.ts'
 import { CompositionBar } from '../../components/CompositionBar.tsx'
+import { TodoBadge } from '../../components/TodoBadge.tsx'
 import { iconFor } from '../../lib/icons.tsx'
 
 /**
@@ -61,8 +63,8 @@ export function MonthGrid({
     // （住由构造保证不重叠；租车可能重叠 —— 两人各租一辆）
     const stayLanes = assignLanes(trip.stays.map(reservationToTimed))
     const rentalLanes = assignLanes(trip.rentals.map(reservationToTimed))
-    const stayDepth = Math.max(0, ...stayLanes.map((l) => l + 1))
-    const rentalDepth = Math.max(0, ...rentalLanes.map((l) => l + 1))
+    const stayDepth = laneDepth(stayLanes)
+    const rentalDepth = laneDepth(rentalLanes)
 
     const bars = [
       ...trip.stays.map((s, i) => ({
@@ -193,7 +195,6 @@ function Cell({
 }) {
   const dayNum = Number(date.slice(8, 10))
   const comp = day ? dayComposition(day) : null
-  const total = comp ? comp.play + comp.food + comp.other : 0
   // 全局唯一表示「你得做点什么」的数字，和首页卡片上那个是同一个口径
   // 待订数是作者的待办；公开版的数据里没有 needs-booking（sanitize 去掉了），自然是 0
   const todo = day ? todoCount(day.events) : 0
@@ -258,14 +259,12 @@ function Cell({
         </p>
       )}
 
-      {!compact && todo > 0 && (
-        <span className="todo-badge tnum mt-2 hidden self-start rounded-full px-1.5 text-[10px] leading-[16px] sm:block">
-          {todo} 项待订
-        </span>
+      {!compact && (
+        <TodoBadge count={todo} className="mt-2 hidden self-start px-1.5 text-[10px] leading-[16px] sm:block" />
       )}
 
       {comp && (
-        <CompositionBar comp={comp} total={total} className="mt-auto h-[3px] w-full rounded-full" />
+        <CompositionBar comp={comp} className="mt-auto h-[3px] w-full rounded-full" />
       )}
     </button>
   )

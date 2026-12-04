@@ -17,7 +17,7 @@ export function RailLayout({ rail, children }: { rail: ReactNode; children: Reac
     <div className="mx-auto max-w-3xl px-4">
       <div className="relative">
         <div className="absolute right-full top-0 hidden h-full w-[10rem] pr-7 xl:block">
-          <div className="sticky top-[calc(var(--nav-h)+3.25rem)]">{rail}</div>
+          <div className="sticky top-[var(--chrome-h)]">{rail}</div>
         </div>
         {children}
       </div>

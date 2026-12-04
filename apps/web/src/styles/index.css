@@ -41,10 +41,15 @@
   --hairline: light-dark(rgb(32 26 17 / 0.13), rgb(236 239 242 / 0.1));
   --shadow: 0 1px 2px light-dark(rgb(32 26 17 / 0.05), rgb(0 0 0 / 0.4)),
     0 8px 24px -12px light-dark(rgb(32 26 17 / 0.16), rgb(0 0 0 / 0.6));
-  /* 余量告急 —— 色值可在设置里覆盖 */
-  --tight: light-dark(var(--a-tight, #c0392b), var(--a-tight-dark, #ff7a6b));
-  /* 顶栏高度。筛选栏要 sticky 在它下面，锚点滚动也要让开它 */
+  /* 余量告急 —— 色值可在设置里覆盖（palette.ts 在首次渲染前注入，不需要兜底值） */
+  --tight: light-dark(var(--a-tight), var(--a-tight-dark));
+  /* 顶栏高度。筛选栏要 sticky 在它下面 */
   --nav-h: 3.25rem;
+  /*
+   * 顶栏 + 工具条一共让出的高度：跳到某一天 / 某张卡时停在这条线下，日导航吸顶在这条线上，
+   * 滚动高亮的判定区也从这条线往下量（useScrollSpy 量这个变量）。曾经三处各写一个数（104 / 104 / 108px）
+   */
+  --chrome-h: calc(var(--nav-h) + 3.25rem);
 
   /*
    * 语义切换令牌 —— 深浅两档的挑选发生在这一层，组件规则只写一份。
@@ -176,17 +181,17 @@ body {
 
 /*
  * 「玩 / 吃」的卡片：极淡的同色底 + 分组色左边条。
- * 浅色档底色只有 5%，不能再重了 —— 正文可读性优先，颜色只负责让卡片在扫读时被认出来。
+ * 浅色档底色只有 10%（--grp-mix），不能再重了 —— 正文可读性优先，颜色只负责让卡片在扫读时被认出来。
  */
 .grp-card {
   background: color-mix(in srgb, var(--grp-cur) var(--grp-mix), var(--paper-raised));
   border-left-color: var(--grp-cur) !important;
 }
 
-/* 分组圆片。深色模式换深档色值 —— 浅底必须配深色图标才有对比度 */
+/* 分组圆片。深色模式换深档色值 —— 浅底必须配深色图标才有对比度；事务的中性底由 kindVars 换成墨色字 */
 .grp-chip {
   background: var(--grp-cur);
-  color: var(--chip-ink);
+  color: var(--grp-ink, var(--chip-ink));
 }
 .grp-chip-outline {
   border: 1.5px solid color-mix(in srgb, var(--grp-cur) 55%, transparent);
@@ -225,15 +230,19 @@ body {
  */
 .band-move-tint { background: color-mix(in srgb, var(--t-move) var(--band-tint-mix), transparent); }
 
+/* 吸顶的顶栏与工具条共用一层毛玻璃 —— 曾经顶栏 8px、工具条 4px，叠在一起两种模糊 */
+.chrome-glass {
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
 /* 顶栏下的 sticky 工具条（筛选栏、日历工具条）—— 类名串曾在两处逐字节重复 */
 .toolbar-sticky {
   position: sticky;
   top: var(--nav-h);
   z-index: 20;
   border-bottom: 1px solid var(--hairline);
-  background: color-mix(in srgb, var(--paper) 92%, transparent);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
 }
 
 /* 红色只用在「注意」上 —— 它是唯一表示「会出事」的颜色 */
@@ -358,6 +367,11 @@ body {
   padding: 0.1em 0.35em;
   border-radius: 3px;
 }
+/* 代码块的长行在自己的盒子里横向滚，不把整页撑宽（390px 上曾把页面撑到 826px 宽） */
+.prose-trip pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
 .prose-trip blockquote {
   border-left: 2px solid var(--fog);
   padding-left: 0.9em;
@@ -397,15 +411,19 @@ body {
   border-bottom: 0;
 }
 
-/* 地图 pin：天色圆点 + 白描边 + 当日序号。DOM marker，随主题不变（压在底图上） */
+/*
+ * 地图 pin：天色圆点 + 白描边 + 当日序号。DOM marker，随主题不变（压在底图上）。
+ * 尺寸与描边色由 MapView 从 map-scene.ts 注入（--pin-size / --flag-size / --map-halo）——
+ * 旗子的抬升量按这两个尺寸算，CSS 与几何只能有一份数
+ */
 .map-pin {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: var(--pin-size);
+  height: var(--pin-size);
   padding: 0;
-  border: 2px solid #fffdf6;
+  border: 2px solid var(--map-halo);
   border-radius: 50%;
   color: #fff;
   font-size: 11px;
@@ -420,14 +438,13 @@ body {
   起点旗：黑白格子旗，旗杆插在当天 1 号 pin 上，像赛车要发车。
   **不用 pin 的形状与配色** —— 长得像标签就又混进一排彩色圆点里了。
   透明底、无边框：它是插在图上的一面旗，不是又一枚标签。
-  尺寸与抬升量在 map-scene.ts 的 PIN_SIZE / FLAG_SIZE，改这里要一起改。
 */
 .map-flag {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 33px;
-  height: 33px;
+  width: var(--flag-size);
+  height: var(--flag-size);
   padding: 0;
   border: 0;
   background: none;
@@ -435,7 +452,7 @@ body {
   transition: opacity 0.2s;
 }
 .map-flag svg {
-  width: 33px;
-  height: 33px;
+  width: var(--flag-size);
+  height: var(--flag-size);
   filter: drop-shadow(0 1px 2px rgb(32 26 17 / 0.4));
 }

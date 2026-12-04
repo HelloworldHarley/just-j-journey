@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback } from 'react'
+import { isRecord, json, readStored, useStored, writeStored } from '../lib/storage.ts'
 
 /**
  * 用户在前端改过的行程属性（目前只有标题）。
  *
- * 与收藏同一套模式：现在存 localStorage，Phase 6 有后端后换成
- * TripRepository 的一个方法。接口形状（读一个值 / 写一个值 / 清除）刻意保持一致，
+ * 与收藏同一套模式：现在存 localStorage（读写、校验、跨标签页同步都在 lib/storage.ts），
+ * Phase 6 有后端后换成 TripRepository 的一个方法。接口形状（读一个值 / 写一个值 / 清除）刻意保持一致，
  * 届时替换不动调用方。
  *
  * 覆盖值与 plan.md 分开存 —— 重新编辑行程文件不会冲掉你改的名字。
@@ -12,47 +13,33 @@ import { useCallback, useEffect, useState } from 'react'
  */
 const KEY = 'jjj:overrides'
 
-interface Overrides {
-  [tripId: string]: { title?: string }
-}
+type Overrides = Readonly<Record<string, { title: string }>>
 
-function readAll(): Overrides {
-  try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '{}') as Overrides
-  } catch {
-    return {}
-  }
-}
-
-function writeAll(next: Overrides): void {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next))
-  } catch {
-    // 隐私模式下写不进去，不该因此崩掉界面
-  }
-}
+/**
+ * 存储里读出来的覆盖表。只收「行程 id → 非空字符串标题」，其余丢掉 ——
+ * 曾经原样信任，存进去一个 `null` 就在组件初始化时抛错、首页白屏，清存储才好
+ */
+export const storedOverrides = json((v): Overrides => {
+  if (!isRecord(v)) return {}
+  return Object.fromEntries(
+    Object.entries(v).flatMap(([id, o]) => (isRecord(o) && typeof o.title === 'string' && o.title ? [[id, { title: o.title }]] : [])),
+  )
+})
 
 export function useTripTitle(
   tripId: string,
   fallback: string,
 ): { title: string; setTitle: (v: string) => void; isCustom: boolean } {
-  const [custom, setCustom] = useState<string | undefined>(() => readAll()[tripId]?.title)
-
-  useEffect(() => setCustom(readAll()[tripId]?.title), [tripId])
+  const custom = useStored(KEY, storedOverrides)[tripId]?.title
 
   const setTitle = useCallback(
     (v: string) => {
       const trimmed = v.trim()
-      const all = readAll()
+      const next: Record<string, { title: string }> = { ...readStored(KEY, storedOverrides) }
       // 改回原名等于取消覆盖，不留一条无意义的记录
-      if (!trimmed || trimmed === fallback) {
-        delete all[tripId]
-        setCustom(undefined)
-      } else {
-        all[tripId] = { ...all[tripId], title: trimmed }
-        setCustom(trimmed)
-      }
-      writeAll(all)
+      if (!trimmed || trimmed === fallback) delete next[tripId]
+      else next[tripId] = { title: trimmed }
+      writeStored(KEY, next, JSON.stringify(next))
     },
     [tripId, fallback],
   )

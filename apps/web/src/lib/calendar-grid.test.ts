@@ -3,6 +3,7 @@ import type { Reservation } from '@jjj/schema'
 import { mondayIndex } from '@jjj/tripmd'
 import {
   assignLanes,
+  laneDepth,
   buildMonthGrid,
   clipSpanToGrid,
   mondayOfWeek,
@@ -229,5 +230,12 @@ describe('cellMetrics', () => {
 
   it('没有任何预订时泳道区高度为 0', () => {
     expect(cellMetrics(0, 0).laneAreaH).toBe(0)
+  })
+})
+
+describe('laneDepth', () => {
+  it('用了几条道：最大道号 + 1；没有区间为 0', () => {
+    expect(laneDepth([0, 1, 0])).toBe(2)
+    expect(laneDepth([])).toBe(0)
   })
 })

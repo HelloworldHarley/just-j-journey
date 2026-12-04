@@ -14,6 +14,14 @@ import { formatDurationCompact, formatDurationZh, formatMinutes, formatMoney, ro
  */
 export { formatDurationCompact, formatDurationZh, formatMinutes, formatMoney, roundMoneyText }
 
+/**
+ * 天的标签：long「Day 3」用在眉头、日导航、日历列头、预算行、地图小卡；
+ * short「D3」只用在地图的天数页签 —— 那一排要挤进手机宽度
+ */
+export function dayLabel(index: number, style: 'long' | 'short' = 'long'): string {
+  return style === 'long' ? `Day ${index}` : `D${index}`
+}
+
 /** "2026-10-01" → "10/01" */
 export function shortDate(iso: string): string {
   return `${iso.slice(5, 7)}/${iso.slice(8, 10)}`

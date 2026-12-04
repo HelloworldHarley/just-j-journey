@@ -1,4 +1,16 @@
-import { ACCENTS, ACCENT_KEYS, GROUPS, GROUP_KEYS } from '@jjj/schema'
+import {
+  ACCENTS,
+  ACCENT_KEYS,
+  CATEGORIES,
+  CATEGORIES_BY_KIND,
+  CATEGORY_KEYS,
+  GROUPS,
+  GROUP_KEYS,
+  KINDS,
+  KIND_KEYS,
+  groupKeyOf,
+  type KindKey,
+} from '@jjj/schema'
 import {
   PALETTE_TOKENS,
   readSettings,
@@ -25,6 +37,42 @@ export const DEFAULT_PALETTE: Palette = Object.fromEntries([
   ...GROUP_KEYS.map((g) => [g, { light: GROUPS[g].color, dark: GROUPS[g].colorDark }]),
   ...ACCENT_KEYS.map((a) => [a, { light: ACCENTS[a].color, dark: ACCENTS[a].colorDark }]),
 ]) as Palette
+
+/** 设置面板里的一行：改哪个令牌、叫什么、管哪些东西 */
+export interface PaletteRow {
+  token: PaletteToken
+  label: string
+  hint: string
+}
+
+/** 有自己颜色的族（玩 / 吃 / 住 / 行）—— 令牌名就是族名；事务没有族色 */
+type ColoredKind = Extract<KindKey, PaletteToken>
+const COLORED_KINDS = KIND_KEYS.filter((k): k is ColoredKind => KINDS[k].cssVar !== null)
+const zhList = (kinds: readonly KindKey[]): string => kinds.map((k) => KINDS[k].zh).join(' · ')
+
+/**
+ * 设置面板的配色行。标签、说明、顺序都从 schema 的族表生成 —— 曾经手写一份，
+ * 「其他」的说明只列了事务，而它实际给构成条与预算里的住、行、事务一起上色。
+ * 两个界面语义色没有族可依，单独一组。
+ */
+export const PALETTE_ROWS: { kinds: PaletteRow[]; semantic: PaletteRow[] } = {
+  kinds: [
+    ...COLORED_KINDS.map((k) => ({
+      token: k,
+      label: KINDS[k].zh,
+      hint: CATEGORIES_BY_KIND[k].map((c) => CATEGORIES[c].zh).join(' · '),
+    })),
+    {
+      token: 'other',
+      label: GROUPS.other.zh,
+      hint: `构成条与预算里的${zhList([...new Set(CATEGORY_KEYS.filter((c) => groupKeyOf(c) === 'other').map((c) => CATEGORIES[c].kind))])}`,
+    },
+  ],
+  semantic: [
+    { token: 'tight', label: '注意', hint: '注意条目 · 时间冲突 · 跨天 +n · 今天' },
+    { token: 'faved', label: '收藏', hint: '收藏星与预算数字' },
+  ],
+}
 
 export function currentPalette(): Palette {
   const overrides = readSettings().palette

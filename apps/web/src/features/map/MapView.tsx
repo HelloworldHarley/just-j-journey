@@ -1,13 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { Layers, Route, Waypoints } from 'lucide-react'
 import {
   Map as LibreMap,
   Marker,
   NavigationControl,
   setWorkerUrl,
-  type GeoJSONSource,
-  type GeoJSONSourceSpecification,
   type StyleSpecification,
 } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -15,6 +12,10 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import type { Trip } from '@jjj/schema'
 import { missingCoords } from '@jjj/tripmd'
 import {
+  ARROW_SIZE,
+  FLAG_SIZE,
+  MAP_COLORS,
+  PIN_SIZE,
   cardFocusOffset,
   dashCasing,
   dayPaths,
@@ -29,9 +30,12 @@ import {
 } from '../../lib/map-scene.ts'
 import { Segmented, segChip } from '../../components/Segmented.tsx'
 import { Problem } from '../../components/States.tsx'
-import { readViewState, writeViewState } from '../../lib/settings.ts'
+import { VIEW_KEYS, useViewState } from '../../lib/settings.ts'
 import { PUBLIC_BUILD } from '../../lib/public.ts'
+import { useOpenInList } from '../../lib/nav.ts'
+import { dayLabel } from '../../lib/format.ts'
 import { PlaceCard } from './PlaceCard.tsx'
+import { DIM_LINE, applyDay, applyRoutes, lineOpacity, routeSource, sceneData } from './scene-layers.ts'
 
 /**
  * 地图视图 —— 行程的空间形状：每天一色的动线铺在真底图上。
@@ -68,33 +72,30 @@ const STYLE_URL: Record<StyleKey, string> = {
   liberty: 'https://tiles.openfreemap.org/styles/liberty',
   '3d': 'https://tiles.openfreemap.org/styles/liberty',
 }
-const STYLE_KEY = 'jjj:mapstyle'
-const readStyle = (): StyleKey => {
-  const v = readViewState(STYLE_KEY)
-  return (STYLE_KEYS as readonly string[]).includes(v ?? '') ? (v as StyleKey) : 'bright'
-}
 
 /**
  * 动线画法：真实路网 / 站点直连。默认真路 —— 数据是真的，就该先给真的。
  * 直连那一档看的是骨架与顺序，真路绕来绕去时反而看不清站与站的关系。
  */
-const ROUTES_KEY = 'jjj:maproutes'
-const readRoutes = (): boolean => readViewState(ROUTES_KEY) !== 'straight'
+const ROUTE_MODES = ['real', 'straight'] as const
 
 /** 断网/瓦片故障时的兜底底图：一张纸色画布 —— 动线和 pin 不依赖瓦片，照常画 */
 const FALLBACK_STYLE: StyleSpecification = {
   version: 8,
   sources: {},
-  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#f1e9d2' } }],
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': MAP_COLORS.paper } }],
 }
 
+/** 镜头框住一天 / 全程时最多放大到这一级 —— 单站日不至于一头扎进街景 */
+const FIT_MAX_ZOOM = 15
+/** 3d 档的俯仰角 */
+const PITCH_3D = 55
+
+
 /**
- * 非选中天的淡化程度。压得比「看得见」更狠一档是故意的 ——
- * 选中某天后镜头会收到当天范围，别的日子多半已经飞出视野，
- * 只有边缘那几个还在画面里；它们必须一眼就是背景，否则等于没淡化。
+ * 非选中天 pin 的淡化程度（线的淡化档在 scene-layers.ts）。
  * 光靠透明度不够（彩底上 0.2 的彩色 pin 依然跳），再叠一层去色。
  */
-const DIM_LINE = 0.07
 const DIM_PIN = 0.15
 const DIM_FILTER = 'grayscale(0.85)'
 
@@ -115,20 +116,27 @@ const EST_DASH = 2
  */
 const FLAG_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-  '<g stroke="#fffdf6" stroke-width="1.8" paint-order="stroke">' +
-  '<path d="M10.4 1.4 h1.9 V24 h-1.9 Z" fill="#1d1a14" />' +
-  '<path d="M12.3 1.9 h11 v7.2 h-11 Z" fill="#fdfcf7" />' +
+  `<g stroke="${MAP_COLORS.halo}" stroke-width="1.8" paint-order="stroke">` +
+  `<path d="M10.4 1.4 h1.9 V24 h-1.9 Z" fill="${MAP_COLORS.flagInk}" />` +
+  `<path d="M12.3 1.9 h11 v7.2 h-11 Z" fill="${MAP_COLORS.flagCloth}" />` +
   '</g>' +
-  '<g fill="#1d1a14">' +
+  `<g fill="${MAP_COLORS.flagInk}">` +
   '<path d="M12.3 1.9 h3.67 v3.6 h-3.67 Z" />' +
   '<path d="M19.63 1.9 h3.67 v3.6 h-3.67 Z" />' +
   '<path d="M15.97 5.5 h3.66 v3.6 h-3.66 Z" />' +
   '</g>' +
-  '<path d="M12.3 1.9 h11 v7.2 h-11 Z" fill="none" stroke="#1d1a14" stroke-width="0.7" />' +
+  `<path d="M12.3 1.9 h11 v7.2 h-11 Z" fill="none" stroke="${MAP_COLORS.flagInk}" stroke-width="0.7" />` +
   '</svg>'
 
+/** pin / 旗子的尺寸与描边色交给 CSS（.map-pin / .map-flag）—— 几何与样式读同一份数 */
+const MARKER_VARS = {
+  '--pin-size': `${PIN_SIZE}px`,
+  '--flag-size': `${FLAG_SIZE}px`,
+  '--map-halo': MAP_COLORS.halo,
+} as CSSProperties
+
 export default function MapView({ trip }: { trip: Trip }) {
-  const navigate = useNavigate()
+  const openInList = useOpenInList()
   const paths = useMemo(() => dayPaths(trip), [trip])
   // 缺坐标清单是补数据的工作清单，公开版不挂这枚 chip —— 读者没有 plan.md 可补
   const missing = useMemo(() => (PUBLIC_BUILD ? [] : missingCoords(trip)), [trip])
@@ -139,8 +147,9 @@ export default function MapView({ trip }: { trip: Trip }) {
   )
 
   const [day, setDay] = useState<number | null>(null)
-  const [realRoutes, setRealRoutes] = useState(readRoutes)
-  const [styleKey, setStyleKey] = useState<StyleKey>(readStyle)
+  const [routeMode, setRouteMode] = useViewState(VIEW_KEYS.mapRoutes, ROUTE_MODES, 'real')
+  const realRoutes = routeMode === 'real'
+  const [styleKey, setStyleKey] = useViewState(VIEW_KEYS.mapStyle, STYLE_KEYS, 'bright')
   const [selected, setSelected] = useState<{ stop: DayStop; dayIndex: number } | null>(null)
   const [degraded, setDegraded] = useState(false)
   const [missingOpen, setMissingOpen] = useState(false)
@@ -156,6 +165,8 @@ export default function MapView({ trip }: { trip: Trip }) {
   dayRef.current = day
   const styleKeyRef = useRef(styleKey)
   styleKeyRef.current = styleKey
+  /** 地图上此刻真正挂着的样式 —— 与 styleKey 不同时由下面的 effect 换过去 */
+  const appliedStyleRef = useRef(styleKey)
 
   /**
    * 真正画上去的那份动线。站点两档完全一样，只有段落换了 ——
@@ -177,13 +188,14 @@ export default function MapView({ trip }: { trip: Trip }) {
   // ── 地图生命周期 ──────────────────────────────────────────────
   useEffect(() => {
     if (!hasScene || !containerRef.current) return
+    appliedStyleRef.current = styleKeyRef.current
     const map = new LibreMap({
       container: containerRef.current,
-      style: STYLE_URL[readStyle()],
+      style: STYLE_URL[appliedStyleRef.current],
       bounds: sceneBounds(sceneRef.current, null)!,
-      fitBoundsOptions: { padding: fitPadding(), maxZoom: 15 },
+      fitBoundsOptions: { padding: fitPadding(), maxZoom: FIT_MAX_ZOOM },
       attributionControl: { compact: true },
-      pitch: readStyle() === '3d' ? 55 : 0,
+      pitch: styleKeyRef.current === '3d' ? PITCH_3D : 0,
     })
     mapRef.current = map
     map.addControl(new NavigationControl({ showCompass: false }))
@@ -240,7 +252,7 @@ export default function MapView({ trip }: { trip: Trip }) {
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    if (map.isStyleLoaded()) applyDim(map, paths, day)
+    applyDay(map, paths, day)
     for (const m of markersRef.current) {
       const el = m.getElement()
       const active = day === null || Number(el.dataset['day']) === day
@@ -250,6 +262,9 @@ export default function MapView({ trip }: { trip: Trip }) {
         const show = day !== null && active
         m.setOpacity(show ? '1' : '0')
         el.style.pointerEvents = show ? 'auto' : 'none'
+        // 看不见的旗子也不能被 Tab 选中、被读屏念出来（它是一个 button）
+        el.tabIndex = show ? 0 : -1
+        el.setAttribute('aria-hidden', String(!show))
         continue
       }
       // 透明度必须走 Marker API：maplibre 每次重绘都会用内部 _opacity 重写
@@ -260,20 +275,15 @@ export default function MapView({ trip }: { trip: Trip }) {
     }
     // 按当前档取框：真路会绕出站点包络之外，直连不会。切档本身不重取框（见下方 effect）
     const b = sceneBounds(sceneRef.current, day)
-    if (b) map.fitBounds(b, { padding: fitPadding(), maxZoom: 15, duration: 600 })
+    if (b) map.fitBounds(b, { padding: fitPadding(), maxZoom: FIT_MAX_ZOOM, duration: 600 })
     setSelected(null)
   }, [day, paths])
 
   // ── 动线画法切换：只换 source 的数据 ──────────────────────────
-  // 不重建图层（会闪），也不重新 fitBounds —— 每点一次开关镜头都跳一下，很晕。
   // 四层 layer 按 `real` 过滤，直连档全段 real=false，于是虚线那两层接管全部段落。
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !map.isStyleLoaded()) return
-    for (const p of scene) {
-      const src = map.getSource(`day-${p.dayIndex}`)
-      if (src?.type === 'geojson') (src as GeoJSONSource).setData(sceneData(p))
-    }
+    if (map) applyRoutes(map, scene)
   }, [scene])
 
   // ── 选中地点：把它挪到「小卡之上」那块可视区的中心 ────────────
@@ -293,23 +303,24 @@ export default function MapView({ trip }: { trip: Trip }) {
     })
   }, [selected])
 
-  // ── 底图样式切换 ──────────────────────────────────────────────
+  // ── 底图样式：状态一变就落到地图上 ────────────────────────────
+  // 本页点的、别的标签页改的（视图状态跨标签页同步）都走这一处 —— 只在点击里 setStyle 的话，
+  // 别的标签页一改，这边的标签换了、地图却没换
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || degraded || appliedStyleRef.current === styleKey) return
+    appliedStyleRef.current = styleKey
+    map.setStyle(STYLE_URL[styleKey])
+    // setStyle 清掉自定义层，style.load 里 addSceneLayers 会重挂
+    map.easeTo({ pitch: styleKey === '3d' ? PITCH_3D : 0, duration: 400 })
+  }, [styleKey, degraded])
+
   const switchStyle = (key: StyleKey): void => {
     setStyleKey(key)
     setStyleOpen(false)
-    writeViewState(STYLE_KEY, key)
-    const map = mapRef.current
-    if (!map || degraded) return
-    map.setStyle(STYLE_URL[key])
-    // setStyle 清掉自定义层，style.load 里 addSceneLayers 会重挂
-    map.easeTo({ pitch: key === '3d' ? 55 : 0, duration: 400 })
   }
 
-  const toggleRoutes = (): void => {
-    const next = !realRoutes
-    setRealRoutes(next)
-    writeViewState(ROUTES_KEY, next ? 'real' : 'straight')
-  }
+  const toggleRoutes = (): void => setRouteMode(realRoutes ? 'straight' : 'real')
 
   const drawMarkers = (map: LibreMap): void => {
     // 坐标重合的 pin 要错开，否则下面那枚既看不见也点不到（Astra 与它顶层的酒吧就是同一个坐标）。
@@ -325,7 +336,7 @@ export default function MapView({ trip }: { trip: Trip }) {
         el.textContent = String(stop.seq)
         el.setAttribute(
           'aria-label',
-          `${stop.name} · Day ${p.dayIndex} 第 ${stop.seq} 站${stop.origin === 'stay' ? '（今天从这里出发）' : ''}`,
+          `${stop.name} · ${dayLabel(p.dayIndex)} 第 ${stop.seq} 站${stop.origin === 'stay' ? '（今天从这里出发）' : ''}`,
         )
         el.addEventListener('click', (e) => {
           e.stopPropagation()
@@ -349,7 +360,7 @@ export default function MapView({ trip }: { trip: Trip }) {
       flag.className = 'map-flag'
       flag.dataset['day'] = String(p.dayIndex)
       flag.dataset['role'] = 'flag'
-      flag.setAttribute('aria-label', `Day ${p.dayIndex} 从「${first.name}」出发`)
+      flag.setAttribute('aria-label', `${dayLabel(p.dayIndex)} 从「${first.name}」出发`)
       flag.innerHTML = FLAG_SVG
       flag.addEventListener('click', (e) => {
         e.stopPropagation()
@@ -364,10 +375,6 @@ export default function MapView({ trip }: { trip: Trip }) {
           .addTo(map),
       )
     }
-  }
-
-  const onShowInList = (eventId: string): void => {
-    navigate('../list', { state: { focus: eventId } })
   }
 
   if (!hasScene) {
@@ -392,7 +399,7 @@ export default function MapView({ trip }: { trip: Trip }) {
   }
 
   return (
-    <div className="flex h-[calc(100dvh-var(--nav-h))] flex-col" data-testid="map-view">
+    <div className="flex h-[calc(100dvh-var(--nav-h))] flex-col" style={MARKER_VARS} data-testid="map-view">
       {/*
         降级警告占自己的一行，不浮在地图上 —— 浮层会压住页签和缩放按钮
         （同 z-10、DOM 靠后就赢），而调 z-index 只是把遮挡换个方向。
@@ -424,7 +431,7 @@ export default function MapView({ trip }: { trip: Trip }) {
               className="shadow-[var(--shadow)]"
               options={[
                 { key: 'all', label: '全程' },
-                ...trip.days.map((d) => ({ key: String(d.index), label: `D${d.index}` })),
+                ...trip.days.map((d) => ({ key: String(d.index), label: dayLabel(d.index, 'short') })),
               ]}
               value={day === null ? 'all' : String(day)}
               onChange={(k) => setDay(k === 'all' ? null : Number(k))}
@@ -561,7 +568,7 @@ export default function MapView({ trip }: { trip: Trip }) {
               .map((id) => events.get(id))
               .filter((e): e is NonNullable<typeof e> => e !== undefined)}
             onClose={() => setSelected(null)}
-            onShowInList={onShowInList}
+            onShowInList={openInList}
           />
         )}
       </div>
@@ -574,15 +581,6 @@ function fitPadding(): { top: number; bottom: number; left: number; right: numbe
   return { top: 64, bottom: 48, left: 40, right: 40 }
 }
 
-/**
- * 把每天的动线挂上去。每天一个 source（各段是一个 Feature，带 `real` 属性），
- * 三层 layer：白色描边线在下（bright/liberty 彩底会吞掉裸彩线），
- * 其上按 `real` 分成实线与虚线两层。
- *
- * 实线 = 预计算的真实路网，虚线 = 两点直连的兜底。这个区别留在图上是有意的：
- * 哪几段是真路、哪几段还只是估计，一眼看得出来，不用去查文档。
- * 样式切换后由 style.load 重挂。
- */
 /** 沿线每隔多少像素摆一个方向箭头。箭头变大就得跟着放宽，否则挤成一串 */
 const ARROW_SPACING = 105
 
@@ -595,7 +593,7 @@ const ARROW_SPACING = 105
  * 用 2 倍图（`pixelRatio: 2`）配 canvas —— 直接画 1 倍在高密屏上是毛的。
  */
 function arrowImage(color: string): ImageData {
-  const s = 34 // 2 倍图边长；落到屏幕上是 17px（约等于 pin 直径的 3/4）
+  const s = ARROW_SIZE * 2 // 2 倍图边长
   const c = document.createElement('canvas')
   c.width = s
   c.height = s
@@ -607,7 +605,7 @@ function arrowImage(color: string): ImageData {
   g.lineTo(s * 0.2, s * 0.84)
   g.closePath()
   g.fillStyle = color
-  g.strokeStyle = '#fffdf6'
+  g.strokeStyle = MAP_COLORS.halo
   g.lineWidth = 3.4
   g.lineJoin = 'round'
   g.stroke() // 先描边后填充：白边只留在外圈，不啃掉本来就不大的实心部分
@@ -616,24 +614,14 @@ function arrowImage(color: string): ImageData {
 }
 
 /**
- * 一天的动线喂给 source 的形状：**一段一个 Feature**，带 `real` 属性。
- * 分段而不是一条整线，是因为实线与虚线要按段过滤成不同图层。
- * 建层时与切换画法时共用一份 —— 两处形状必须一样，否则切一次就变形。
+ * 把每天的动线挂上去。每天一个 source（各段是一个 Feature，带 `real` 属性），
+ * 白色描边线在下（bright/liberty 彩底会吞掉裸彩线），其上按 `real` 分成实线与虚线，
+ * 再加一层方向箭头。层名、数据形状与淡化档在 scene-layers.ts，之后的切天 / 切画法也走那里。
+ *
+ * 实线 = 预计算的真实路网，虚线 = 两点直连的兜底。这个区别留在图上是有意的：
+ * 哪几段是真路、哪几段还只是估计，一眼看得出来，不用去查文档。
+ * 样式切换后由 style.load 重挂。
  */
-function sceneData(p: DayPath): Extract<
-  GeoJSONSourceSpecification['data'],
-  { type: 'FeatureCollection' }
-> {
-  return {
-    type: 'FeatureCollection',
-    features: p.segments.map((s) => ({
-      type: 'Feature',
-      properties: { real: s.real },
-      geometry: { type: 'LineString', coordinates: s.coords },
-    })),
-  }
-}
-
 function addSceneLayers(
   map: LibreMap,
   paths: DayPath[],
@@ -642,7 +630,7 @@ function addSceneLayers(
 ): void {
   for (const p of paths) {
     if (p.segments.length === 0) continue
-    const id = `day-${p.dayIndex}`
+    const id = routeSource(p.dayIndex)
     if (map.getSource(id)) continue
     map.addSource(id, { type: 'geojson', data: sceneData(p) })
     const active = day === null || day === p.dayIndex
@@ -655,7 +643,7 @@ function addSceneLayers(
       source: id,
       filter: ['==', ['get', 'real'], true],
       layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': '#fffdf6', 'line-width': 5, 'line-opacity': active ? 0.9 : DIM_LINE },
+      paint: { 'line-color': MAP_COLORS.halo, 'line-width': 5, 'line-opacity': lineOpacity('-casing', active) },
     })
     map.addLayer({
       id: `${id}-est-casing`,
@@ -663,10 +651,10 @@ function addSceneLayers(
       source: id,
       filter: ['==', ['get', 'real'], false],
       paint: {
-        'line-color': '#fffdf6',
+        'line-color': MAP_COLORS.halo,
         'line-width': casing.width,
         'line-dasharray': casing.dasharray,
-        'line-opacity': active ? 0.9 : DIM_LINE,
+        'line-opacity': lineOpacity('-est-casing', active),
       },
     })
     map.addLayer({
@@ -678,7 +666,7 @@ function addSceneLayers(
       paint: {
         'line-color': p.color,
         'line-width': 3,
-        'line-opacity': active ? 0.9 : DIM_LINE,
+        'line-opacity': lineOpacity('', active),
       },
     })
     map.addLayer({
@@ -690,7 +678,7 @@ function addSceneLayers(
         'line-color': p.color,
         'line-width': EST_WIDTH,
         'line-dasharray': [EST_DASH, EST_DASH],
-        'line-opacity': active ? 0.85 : DIM_LINE,
+        'line-opacity': lineOpacity('-est', active),
       },
     })
 
@@ -731,28 +719,11 @@ function addSceneLayers(
       'source-layer': 'building',
       minzoom: 14,
       paint: {
-        'fill-extrusion-color': '#d9d0be',
+        'fill-extrusion-color': MAP_COLORS.building,
         'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6],
         'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
         'fill-extrusion-opacity': 0.55,
       },
     })
-  }
-}
-
-/** 天数切换时只调透明度，不重建层 */
-function applyDim(map: LibreMap, paths: DayPath[], day: number | null): void {
-  for (const p of paths) {
-    const id = `day-${p.dayIndex}`
-    if (!map.getLayer(id)) continue
-    const active = day === null || day === p.dayIndex
-    map.setPaintProperty(id, 'line-opacity', active ? 0.9 : DIM_LINE)
-    map.setPaintProperty(`${id}-est`, 'line-opacity', active ? 0.85 : DIM_LINE)
-    map.setPaintProperty(`${id}-casing`, 'line-opacity', active ? 0.9 : DIM_LINE)
-    map.setPaintProperty(`${id}-est-casing`, 'line-opacity', active ? 0.9 : DIM_LINE)
-    // 箭头与线同档淡化 —— 留着不淡就成了「淡线上飘着一排亮箭头」
-    if (map.getLayer(`${id}-arrow`)) {
-      map.setPaintProperty(`${id}-arrow`, 'icon-opacity', active ? 1 : DIM_LINE)
-    }
   }
 }

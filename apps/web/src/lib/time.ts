@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { daysBetween } from '@jjj/tripmd'
 
 /** 目的地当地的「今天」。用行程时区而非浏览器时区 —— 人在西雅图时看的是西雅图的今天。 */
@@ -35,4 +36,17 @@ export function nowMinuteIn(timeZone: string): number | null {
   } catch {
     return null
   }
+}
+
+/**
+ * 目的地当地的「今天」与此刻分钟数，每分钟刷新一次 —— 周视图的红线要跟着走。
+ * 曾在渲染时取一次就不管了：页面开着，线就一直停在打开那一刻
+ */
+export function useNow(timeZone: string): { today: string; nowMinute: number | null } {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 60_000)
+    return () => clearInterval(id)
+  }, [])
+  return { today: todayIso(timeZone), nowMinute: nowMinuteIn(timeZone) }
 }

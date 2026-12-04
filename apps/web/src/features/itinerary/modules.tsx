@@ -4,7 +4,7 @@ import type { Place, Rental, Stay, TripEvent } from '@jjj/schema'
 import { nightsOf } from '@jjj/tripmd'
 import { formatMoney, formatMinutes, roundMoneyText, shortDate } from '../../lib/format.ts'
 import { Arrow, Dot, Field, SlotText, TermsRow, TimeStack } from './ticket-parts.tsx'
-import { SHOW_EMPTY_SLOTS, shownTerms } from '../../lib/public.ts'
+import { showsField, shownTerms } from '../../lib/public.ts'
 
 /**
  * 首次引用长出的**信息模块** —— 住宿 / 租车的票面卡。
@@ -137,9 +137,6 @@ export function RentalModule({
   const cost = rental.cost ?? eventCost
   const pickup = rental.pickupPlaceId ? places.get(rental.pickupPlaceId) : undefined
   const dropoff = rental.dropoffPlaceId ? places.get(rental.dropoffPlaceId) : undefined
-  // 取还地点缺了：完整版写「待填」提醒作者，公开版这一侧不写
-  const pickupName = pickup?.name ?? (SHOW_EMPTY_SLOTS ? '待填' : undefined)
-  const dropoffName = dropoff?.name ?? (SHOW_EMPTY_SLOTS ? '待填' : undefined)
   const sameSpot = Boolean(pickup && dropoff && pickup.id === dropoff.id)
   const days = nightsOf(rental)
 
@@ -178,10 +175,10 @@ export function RentalModule({
         <Arrow />
       </div>
 
-      {(pickupName || dropoffName) && (
+      {(showsField(pickup?.name) || showsField(dropoff?.name)) && (
         <div className="mt-1 flex items-start justify-between gap-3 text-[10.5px] leading-4 text-graphite">
-          <span className="min-w-0 truncate">{pickupName && `取 ${pickupName}`}</span>
-          <span className="min-w-0 truncate text-right">{dropoffName && `还 ${dropoffName}`}</span>
+          <EndName label="取" name={pickup?.name} />
+          <EndName label="还" name={dropoff?.name} className="text-right" />
         </div>
       )}
 
@@ -198,3 +195,17 @@ export function RentalModule({
   )
 }
 
+/**
+ * 租车一端的地点：「取 唐人街提车点」。缺了在完整版画待填槽（和别的空格同一种画法，曾是灰字「取 待填」），
+ * 公开版留一个空盒 —— 它是 justify-between 的占位，塌掉的话另一端会滑到错误的一侧
+ */
+function EndName({ label, name, className = '' }: { label: string; name: string | undefined; className?: string }) {
+  if (name) return <span className={`min-w-0 truncate ${className}`}>{label} {name}</span>
+  if (!showsField(name)) return <span />
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1">
+      {label}
+      <SlotText value={undefined} hint="待填" />
+    </span>
+  )
+}

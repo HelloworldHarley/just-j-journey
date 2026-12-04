@@ -1,20 +1,23 @@
-import type React from 'react'
 import { useMemo } from 'react'
 import type { Day, Rental } from '@jjj/schema'
 import { isAllDay, isPeriod, isPoint, timeLabel } from '@jjj/tripmd'
 import {
+  HEADER_H,
   POINT_H,
+  alldayBandH,
   axisHeightPx,
   computeWeekAxis,
   hourTicks,
   laneSlot,
   minuteToPct,
+  nowLinePct,
   rentalBandsForWeek,
   visualSpan,
 } from '../../lib/week-axis.ts'
 import { kindVars } from '../../components/CategoryChip.tsx'
 import { packLanes } from '../../lib/lanes.ts'
-import { formatMinutes, shortDate } from '../../lib/format.ts'
+import { dayLabel, formatMinutes, shortDate } from '../../lib/format.ts'
+import { dayAnchor } from '../../lib/nav.ts'
 
 /**
  * 周视图 —— 把几天并排，纵轴是时间。
@@ -95,7 +98,7 @@ export function WeekGrid({
             hours={hours}
             alldayRows={alldayRows}
             isToday={day.date === todayDate}
-            nowMinute={day.date === todayDate ? nowMinute : null}
+            nowPct={nowMinute === null ? null : nowLinePct(day.date, todayDate, nowMinute, axis)}
             bands={bands.filter((b) => columns[b.col] === day.date)}
             onOpen={onOpen}
           />
@@ -105,10 +108,6 @@ export function WeekGrid({
   )
 }
 
-const HEADER_H = 46
-const ALLDAY_ROW_H = 20
-const alldayBandH = (rows: number): number => (rows === 0 ? 0 : rows * ALLDAY_ROW_H + 8)
-
 function Column({
   day,
   axis,
@@ -116,7 +115,7 @@ function Column({
   hours,
   alldayRows,
   isToday,
-  nowMinute,
+  nowPct,
   bands,
   onOpen,
 }: {
@@ -126,11 +125,12 @@ function Column({
   hours: number[]
   alldayRows: number
   isToday: boolean
-  nowMinute: number | null
+  /** 「现在」那条线在这一列的位置；不在这一列为 null */
+  nowPct: number | null
   bands: { band: { topPct: number; bottomPct: number }; r: Rental }[]
   onOpen: (anchorId: string) => void
 }) {
-  const timed = day.events.filter((e) => !isAllDay(e))
+  const timed = useMemo(() => day.events.filter((e) => !isAllDay(e)), [day])
   const allday = day.events.filter(isAllDay)
 
   /*
@@ -139,17 +139,18 @@ function Column({
     「15:00 清水寺」整个盖住 —— 确定的那件事反而看不见了。
     按视觉占位算重叠：时间点事件本身时长为 0，但它在屏幕上仍占 POINT_H。
   */
-  const lanes = useMemo(() => packLanes(day.events.filter((e) => !isAllDay(e)).map(visualSpan)), [day])
+  const lanes = useMemo(() => packLanes(timed.map(visualSpan)), [timed])
 
   return (
     <div className="min-w-[88px] flex-1 border-l border-[var(--hairline)]">
       <button
         type="button"
-        onClick={() => onOpen(`day-${day.index}`)}
-        className="flex h-[46px] w-full flex-col items-center justify-center gap-0.5
+        onClick={() => onOpen(dayAnchor(day.index))}
+        className="flex w-full flex-col items-center justify-center gap-0.5
                    transition-colors hover:bg-sunken"
+        style={{ height: HEADER_H }}
       >
-        <span className="signage text-[10.5px] text-graphite">Day {day.index}</span>
+        <span className="signage text-[10.5px] text-graphite">{dayLabel(day.index)}</span>
         <span className="flex items-baseline gap-1.5">
           <span
             className={`tnum text-[13px] ${
@@ -175,7 +176,7 @@ function Column({
               type="button"
               onClick={() => onOpen(e.id)}
               className="grp-chip block w-full truncate rounded px-1.5 text-left text-[10.5px] leading-[18px]"
-              style={blockVars(e.category)}
+              style={kindVars(e.category)}
               title={e.title}
             >
               {e.title}
@@ -219,7 +220,7 @@ function Column({
                           absolute overflow-hidden rounded-[4px] border-l-[3px]
                           px-1 text-[10.5px] leading-[13px] text-ink ${point ? '' : 'py-[2px]'}`}
               style={{
-                ...blockVars(e.category),
+                ...kindVars(e.category),
                 left: `calc(${slot.leftPct}% + 3px)`,
                 width: `calc(${slot.widthPct}% - 6px)`,
                 top: `${top}%`,
@@ -236,10 +237,10 @@ function Column({
           )
         })}
 
-        {nowMinute !== null && nowMinute >= axis.from && nowMinute <= axis.to && (
+        {nowPct !== null && (
           <div
             className="absolute inset-x-0 z-[1] border-t-2 border-[var(--tight)]"
-            style={{ top: `${minuteToPct(nowMinute, axis)}%` }}
+            style={{ top: `${nowPct}%` }}
             aria-hidden
           />
         )}
@@ -248,14 +249,3 @@ function Column({
   )
 }
 
-/**
- * 族色注入走 kindVars（--grp/--grp-dark 成对，深色模式靠 CSS 类切换）。
- * misc 无色 —— kindVars 返回空对象，这里补中性兜底，深浅两档都指向 --fog。
- */
-const NEUTRAL = {
-  ['--grp' as string]: 'var(--fog)',
-  ['--grp-dark' as string]: 'var(--fog)',
-}
-function blockVars(category: Day['events'][number]['category']): React.CSSProperties {
-  return { ...NEUTRAL, ...kindVars(category) }
-}

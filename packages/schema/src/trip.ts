@@ -411,6 +411,8 @@ export const TripSummarySchema = TripSchema.pick({
    */
   dayShape: z.array(
     z.object({
+      /** 天号（Day N 的 N）—— 首页竖条的提示写它，不拿数组下标冒充 */
+      index: z.number().int(),
       /** 玩 / 吃 / 其他 各占多少分钟 */
       play: z.number().nonnegative(),
       food: z.number().nonnegative(),

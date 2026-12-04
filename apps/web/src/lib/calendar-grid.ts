@@ -154,6 +154,11 @@ export function assignLanes(items: TimedSpan[]): number[] {
   ).map((l) => l.lane)
 }
 
+/** 一组分道结果一共用了几条道（一条都没有为 0）—— 住和行各占一个槽位，槽位的高度按它算 */
+export function laneDepth(lanes: readonly number[]): number {
+  return Math.max(0, ...lanes.map((l) => l + 1))
+}
+
 /** 排序/比较用的绝对坐标，基准随便取一个固定日期即可 */
 const EPOCH = '2000-01-01'
 function keyOf(date: string, frac: number): number {

@@ -1,10 +1,11 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Trip } from '@jjj/schema'
 import { shortDate } from '../../lib/format.ts'
-import { nowMinuteIn, todayIso } from '../../lib/time.ts'
-import { readViewState, updateSettings, useSettings, writeViewState } from '../../lib/settings.ts'
+import { useNow } from '../../lib/time.ts'
+import { VIEW_KEYS, useRentalBand, useViewState } from '../../lib/settings.ts'
+import { useOpenInList } from '../../lib/nav.ts'
+import { weekPageCount, weekPageDays, weekPageOf } from '../../lib/week-axis.ts'
 import { Segmented } from '../../components/Segmented.tsx'
 import { WeekGrid } from './WeekGrid.tsx'
 import { MonthGrid } from './MonthGrid.tsx'
@@ -18,46 +19,33 @@ import { MonthGrid } from './MonthGrid.tsx'
  *
  * 点月格子 → 周视图定位到那天；点周方块 → 列表对应卡片（列表卡片自带 id 锚点）。
  * 没有日视图：一天的细节归列表，日历再切一层只是重复。
+ * 周视图按「行程周」分页（一页 7 天、从第一天数起），规则在 week-axis.ts。
  */
 
-const MODE_KEY = 'jjj:calmode'
-/** 一页放几天。按**行程顺序**分页，不按自然周边界切 —— 见下方注释 */
-const PAGE = 7
+const MODES = ['week', 'month'] as const
 
 export default function CalendarView({ trip }: { trip: Trip }) {
-  const navigate = useNavigate()
-  const { rentalBand } = useSettings()
-  const [mode, setMode] = useState<'week' | 'month'>(() =>
-    readViewState(MODE_KEY) === 'month' ? 'month' : 'week',
-  )
-  const today = todayIso(trip.timezone)
-  const todayPage = Math.max(0, Math.floor(trip.days.findIndex((d) => d.date === today) / PAGE))
-  const [page, setPage] = useState(todayPage)
+  const openInList = useOpenInList()
+  const [rentalBand, setRentalBand] = useRentalBand()
+  const [mode, setMode] = useViewState(VIEW_KEYS.calendarMode, MODES, 'week')
+  const { today, nowMinute } = useNow(trip.timezone)
+  const [page, setPage] = useState(() => weekPageOf(trip.days, today) ?? 0)
 
-  const setModePersist = (m: 'week' | 'month'): void => {
-    setMode(m)
-    writeViewState(MODE_KEY, m)
-  }
-
-  /*
-    列模型用「行程周」而不是 Apple 的固定周一–周日：
-    西雅图 10/01（周四）–10/05（周一）会被自然周切成两页，
-    第一页空 4 格、第二页空 6 格 —— 一趟 5 天的行程看起来像散落在两周里。
-  */
-  const pages = Math.max(1, Math.ceil(trip.days.length / PAGE))
+  const pages = weekPageCount(trip.days.length)
   const current = Math.min(page, pages - 1)
-  const days = trip.days.slice(current * PAGE, current * PAGE + PAGE)
+  // 跟着页码 memo：每次渲染现切一份新数组，WeekGrid 按 days 记的轴就白记了
+  const days = useMemo(() => weekPageDays(trip.days, current), [trip.days, current])
 
   const jumpToWeek = (date: string): void => {
-    const i = trip.days.findIndex((d) => d.date === date)
-    if (i < 0) return
-    setModePersist('week')
-    setPage(Math.floor(i / PAGE))
+    const p = weekPageOf(trip.days, date)
+    if (p === null) return
+    setMode('week')
+    setPage(p)
   }
 
   return (
     <div className="pb-24">
-      <div className="toolbar-sticky">
+      <div className="toolbar-sticky chrome-glass">
         <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-2">
           <Segmented
             ariaLabel="日历粒度"
@@ -66,7 +54,7 @@ export default function CalendarView({ trip }: { trip: Trip }) {
               { key: 'month', label: '月' },
             ] as const}
             value={mode}
-            onChange={setModePersist}
+            onChange={setMode}
             itemClass="px-3 py-[3px] text-[12.5px]"
           />
 
@@ -74,11 +62,7 @@ export default function CalendarView({ trip }: { trip: Trip }) {
           {mode === 'week' && trip.rentals.length > 0 && (
             <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[12px] text-graphite">
               租车底色
-              <Toggle
-                checked={rentalBand}
-                onChange={(v) => updateSettings({ rentalBand: v })}
-                label="租车底色"
-              />
+              <Toggle checked={rentalBand} onChange={setRentalBand} label="租车底色" />
             </label>
           )}
           <span
@@ -113,10 +97,10 @@ export default function CalendarView({ trip }: { trip: Trip }) {
           <WeekGrid
             days={days}
             todayDate={today}
-            nowMinute={nowMinuteIn(trip.timezone)}
+            nowMinute={nowMinute}
             rentals={trip.rentals}
             rentalBand={rentalBand}
-            onOpen={(anchorId) => navigate('../list', { state: { focus: anchorId } })}
+            onOpen={openInList}
           />
         </div>
       ) : (
@@ -150,7 +134,7 @@ function PageButton({
   )
 }
 
-/** 迷你开关 —— 工具栏尺寸的 iOS 胶囊。「开」用固定蓝，不随主题与自定义配色变。 */
+/** 迷你开关 —— 工具栏尺寸的 iOS 胶囊。「开」用「行」的颜色：它开的正是租车（行）那层底色，深色模式跟着换档 */
 function Toggle({
   checked,
   onChange,
@@ -168,7 +152,7 @@ function Toggle({
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={`relative h-[20px] w-[34px] shrink-0 rounded-full transition-colors ${
-        checked ? 'bg-[#2963d6]' : 'bg-fog'
+        checked ? 'bg-[var(--t-move)]' : 'bg-fog'
       }`}
     >
       <span

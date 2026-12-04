@@ -1,10 +1,11 @@
 import { Suspense, lazy } from 'react'
-import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import type { Trip } from '@jjj/schema'
 import { useTrip } from '../data/hooks.ts'
 import { useTripTitle } from '../data/useTripOverrides.ts'
 import { Loading, Problem } from '../components/States.tsx'
+import { ErrorBoundary } from '../components/ErrorBoundary.tsx'
 
 // 五个视图统一按路由分包 —— 首页/壳不背任何视图的依赖
 // （react-markdown 随列表/资料/预算走，maplibre-gl 随地图走）。
@@ -29,13 +30,14 @@ export function TripPage() {
   const { id } = useParams<{ id: string }>()
   const { data: trip, isPending, error } = useTrip(id)
   const { title } = useTripTitle(id ?? '', trip?.title ?? '')
+  const { pathname } = useLocation()
 
   if (isPending) return <Loading />
   if (error) return <Problem title="行程加载失败" detail={error.message} />
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-[var(--hairline)] bg-paper/92 backdrop-blur-sm">
+      <header className="chrome-glass sticky top-0 z-30 border-b border-[var(--hairline)]">
         <div className="mx-auto flex h-[var(--nav-h)] max-w-3xl items-center gap-3 px-4">
           <Link
             to="/"
@@ -72,8 +74,17 @@ export function TripPage() {
         解析 —— 在 /trip/x/list 上点 to="list" 会变成 /trip/x/list/list，可以无限叠加。
         真正的嵌套路由把基准固定在 /trip/:id，相对路径才稳。
       */}
+      {/*
+        错误边界按路径给 key：一个视图出错只坏这一页，顶栏照常能点，换个页签就重新来过。
+        这个 key 同时管「换了行程就从头来」—— 地址栏从 /trip/a/list 直接改到 /trip/b/list 时，
+        同一个 ListView 实例曾带着上一份行程的筛选、日历页码接着用。
+        Suspense 必须在它**外面**、一直挂着：路由的跳转走 startTransition，等新视图的分包时
+        已经挂着的 Suspense 会留着旧视图；每次跳转都新建一个的话，旧视图立刻拆掉、闪一下「载入中」
+      */}
       <Suspense fallback={<Loading />}>
-        <Outlet context={trip} />
+        <ErrorBoundary key={pathname}>
+          <Outlet context={trip} />
+        </ErrorBoundary>
       </Suspense>
     </>
   )

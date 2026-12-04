@@ -1,6 +1,7 @@
 import { BedDouble, Compass, Route, Star, UtensilsCrossed } from 'lucide-react'
 import { KINDS } from '@jjj/schema'
 import { Segmented, segChip } from '../../components/Segmented.tsx'
+import type { EventFilter } from '../../lib/list-filter.ts'
 
 /**
  * 列表筛选。全部显示全量；玩/吃/住/行按族过滤同一套卡片
@@ -11,8 +12,8 @@ import { Segmented, segChip } from '../../components/Segmented.tsx'
  *
  * 右侧是全局详略开关：简 = 卡片只留头两行和信息模块，扫读用；
  * 详 = 简介/注意/如果全部展开。折叠态每张卡自带「详情」可单独展开。
+ * 筛选本身怎么判（哪些卡留下、哪些天整节不出现）在 lib/list-filter.ts。
  */
-export type EventFilter = 'all' | 'play' | 'food' | 'stay' | 'move' | 'faved'
 
 const OPTIONS: {
   key: EventFilter
@@ -40,7 +41,7 @@ export function FilterBar({
   onDetailChange: (d: boolean) => void
 }) {
   return (
-    <div className="toolbar-sticky">
+    <div className="toolbar-sticky chrome-glass">
       <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-2">
         <div
           role="radiogroup"

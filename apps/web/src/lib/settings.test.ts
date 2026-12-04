@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, coerceSettings } from './settings.ts'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_SETTINGS, VIEW_KEYS, coerceSettings, migrateStoredSettings } from './settings.ts'
+import { storedChangedElsewhere } from './storage.ts'
+import { fakeStorage } from '../test/fake-storage.ts'
 
 /**
  * localStorage 里的设置是外部输入：手改过、旧版本写的、别的标签页写坏的都可能。
@@ -25,11 +27,6 @@ describe('coerceSettings', () => {
     expect(coerceSettings({ palette: { ...ok, food: { light: 'red', dark: '#000000' } } }).palette).toEqual(ok)
   })
 
-  it('租车底色只认布尔（字符串 "false" 曾被当成真）', () => {
-    expect(coerceSettings({ rentalBand: 'false' }).rentalBand).toBe(false)
-    expect(coerceSettings({ rentalBand: true }).rentalBand).toBe(true)
-  })
-
   it('预算主币种只认「跟随行程」或币种表里的代码', () => {
     expect(coerceSettings({ budgetCurrency: 'JPY' }).budgetCurrency).toBe('JPY')
     expect(coerceSettings({ budgetCurrency: 'XYZ' }).budgetCurrency).toBe('trip')
@@ -38,5 +35,33 @@ describe('coerceSettings', () => {
 
   it('不认识的键不混进设置对象', () => {
     expect(Object.keys(coerceSettings({ junk: 1, theme: 'light' })).sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort())
+  })
+})
+
+describe('migrateStoredSettings：租车底色从设置对象挪到自己的视图状态键', () => {
+  let store: ReturnType<typeof fakeStorage>
+  beforeEach(() => {
+    store = fakeStorage()
+    vi.stubGlobal('localStorage', store)
+    storedChangedElsewhere(null)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('旧对象里的布尔照搬过去', () => {
+    store.setItem('jjj:settings', JSON.stringify({ theme: 'dark', rentalBand: true }))
+    migrateStoredSettings()
+    expect(store.getItem(VIEW_KEYS.rentalBand)).toBe('on')
+  })
+
+  it('新键已经写过就不动；旧对象里没有、或不是布尔（"false" 曾被当成真）就不写', () => {
+    store.setItem('jjj:settings', JSON.stringify({ rentalBand: true }))
+    store.setItem(VIEW_KEYS.rentalBand, 'off')
+    migrateStoredSettings()
+    expect(store.getItem(VIEW_KEYS.rentalBand)).toBe('off')
+
+    store.removeItem(VIEW_KEYS.rentalBand)
+    store.setItem('jjj:settings', JSON.stringify({ rentalBand: 'false' }))
+    migrateStoredSettings()
+    expect(store.getItem(VIEW_KEYS.rentalBand)).toBeNull()
   })
 })

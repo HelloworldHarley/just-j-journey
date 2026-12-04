@@ -9,8 +9,8 @@
  */
 export const PUBLIC_BUILD = import.meta.env['VITE_PUBLIC'] === '1'
 
-/** 完整版给缺值留「待填」槽；公开版不留 */
-export const SHOW_EMPTY_SLOTS = !PUBLIC_BUILD
+/** 完整版给缺值留「待填」槽；公开版不留。组件不直接读它，一律问 showsField / shownTerms */
+const SHOW_EMPTY_SLOTS = !PUBLIC_BUILD
 
 /** 这一格画不画：有值总画；没值只有完整版画（待填槽） */
 export function showsField(value: string | undefined, showEmpty = SHOW_EMPTY_SLOTS): boolean {

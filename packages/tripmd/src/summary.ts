@@ -19,7 +19,7 @@ import { POINT_MIN, daySpan, isAllDay, todoCount } from './event.ts'
  * 它一个人就占掉整根条的八九成，真正安排的十几个小时反而看不见 ——
  * 和 `daySpan` 排除全天事件是同一个道理、同一个口径。
  */
-export function dayComposition(day: Day): TripSummary['dayShape'][number] {
+export function dayComposition(day: Day): Omit<TripSummary['dayShape'][number], 'index'> {
   const acc = emptyGroupTally()
   for (const e of day.events) {
     if (isAllDay(e)) continue
@@ -43,6 +43,6 @@ export function summarize(trip: Trip): TripSummary {
     dayCount: trip.days.length,
     eventCount: trip.days.reduce((n, d) => n + d.events.length, 0),
     bookingCount: trip.days.reduce((n, d) => n + todoCount(d.events), 0),
-    dayShape: trip.days.map(dayComposition),
+    dayShape: trip.days.map((d) => ({ index: d.index, ...dayComposition(d) })),
   }
 }

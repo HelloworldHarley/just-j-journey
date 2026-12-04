@@ -5,11 +5,12 @@ import type { TripSummary, Visibility } from '@jjj/schema'
 import { useRepository, useSetVisibility, useSpace, useTripList } from '../../data/hooks.ts'
 import { useTripTitle } from '../../data/useTripOverrides.ts'
 import { useFavorites } from '../../data/useFavorites.ts'
-import { shortDate } from '../../lib/format.ts'
+import { dayLabel, shortDate } from '../../lib/format.ts'
 import { daysUntil, todayIso } from '../../lib/time.ts'
 import { Loading, Problem } from '../../components/States.tsx'
 import { CompositionBar } from '../../components/CompositionBar.tsx'
-import { dayBarLayout } from '../../lib/day-bars.ts'
+import { TodoBadge } from '../../components/TodoBadge.tsx'
+import { dayBarHeights, dayBarLayout } from '../../lib/day-bars.ts'
 import { useIsNarrow } from '../../lib/useMediaQuery.ts'
 import { PUBLIC_BUILD } from '../../lib/public.ts'
 import { SettingsSheet } from './SettingsSheet.tsx'
@@ -138,7 +139,8 @@ function TripCard({ trip, muted }: { trip: TripSummary; muted?: boolean }) {
                 onClick={() => setEditing(true)}
                 aria-label="重命名"
                 title="重命名"
-                className="rounded-full p-1 text-graphite/0 transition-colors
+                /* 平时隐身、悬停浮现 —— 触屏没有悬停，那里常驻淡色，不然永远点不到 */
+                className="rounded-full p-1 text-graphite/0 transition-colors pointer-coarse:text-graphite/60
                            group-hover:text-graphite/60 hover:!text-ink focus-visible:text-ink"
               >
                 <Pencil size={14} aria-hidden />
@@ -157,11 +159,7 @@ function TripCard({ trip, muted }: { trip: TripSummary; muted?: boolean }) {
           {trip.travelers != null && <Stat n={trip.travelers} unit="人" />}
           <Stat n={trip.dayCount} unit="天" />
           <Stat n={trip.eventCount} unit="个安排" />
-          {trip.bookingCount > 0 && (
-            <span className="todo-badge tnum rounded-full px-2 py-[1.5px] text-[11px] font-medium">
-              {trip.bookingCount} 项待订
-            </span>
-          )}
+          <TodoBadge count={trip.bookingCount} className="px-2 py-[1.5px] text-[11px] font-medium" />
           {favorites.count > 0 && (
             <span className="tint-faved inline-flex items-center gap-1">
               <Star size={11} className="fill-current" aria-hidden />
@@ -303,14 +301,11 @@ function TitleEditor({
 /**
  * 行程指纹：一天一根竖条。
  * 高度 = 当天跨度（哪天长哪天短），内部堆叠 = 玩/吃/其他的占比。
- * 条宽随天数收缩，长途行程也不会撑破卡片。
+ * 条宽、条高的公式在 lib/day-bars.ts。
  */
-/** 最短的一天也要占这么高，否则会缩成一条看不清的线 */
-const BAR_MIN_PCT = 34
-
 function DayShapeBars({ shape }: { shape: TripSummary['dayShape'] }) {
-  const longest = Math.max(...shape.map((d) => d.span), 1)
   const { blockW, gap, barW } = dayBarLayout(shape.length, useIsNarrow())
+  const heights = dayBarHeights(shape)
 
   return (
     /*
@@ -323,25 +318,22 @@ function DayShapeBars({ shape }: { shape: TripSummary['dayShape'] }) {
       style={{ width: blockW, minHeight: 56, gap }}
       aria-hidden
     >
-      {shape.map((d, i) => {
-        const heightPct = BAR_MIN_PCT + (100 - BAR_MIN_PCT) * (d.span / longest)
-        return (
-          <CompositionBar
-            key={i}
-            vertical
-            comp={d}
-            total={d.play + d.food + d.other || 1}
-            /*
-              圆角压到 2px：overflow-hidden 只削最上和最下两端的角，
-              而「玩」永远在底、「吃」多数时候夹在中间 —— 3px 时绿色被切掉缺口、
-              桃红却是完整矩形，看上去就像桃红更宽。
-            */
-            className="rounded-[2px] bg-[var(--paper-sunken)]"
-            style={{ width: barW, height: `${heightPct}%` }}
-            title={`Day ${i + 1}`}
-          />
-        )
-      })}
+      {shape.map((d, i) => (
+        <CompositionBar
+          key={d.index}
+          vertical
+          comp={d}
+          /*
+            圆角压到 2px：overflow-hidden 只削最上和最下两端的角，
+            而「玩」永远在底、「吃」多数时候夹在中间 —— 3px 时绿色被切掉缺口、
+            桃红却是完整矩形，看上去就像桃红更宽。
+            底色不能省：「其他」那段是半透明的，压在这层底上才是卡片上该有的灰。
+          */
+          className="shrink-0 rounded-[2px] bg-[var(--paper-sunken)]"
+          style={{ width: barW, height: `${heights[i]}%` }}
+          title={dayLabel(d.index)}
+        />
+      ))}
     </div>
   )
 }

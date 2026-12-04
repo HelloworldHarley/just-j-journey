@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
-import { CATEGORIES, GROUPS, GROUP_KEYS, KINDS, type Trip } from '@jjj/schema'
+import { CATEGORIES, GROUPS, GROUP_KEYS, type Trip } from '@jjj/schema'
 import { buildBudget, currencyName } from '@jjj/tripmd'
-import { CategoryChip } from '../../components/CategoryChip.tsx'
-import { formatMoney, roundMoneyText, shortDate } from '../../lib/format.ts'
+import { CategoryChip, kindColor } from '../../components/CategoryChip.tsx'
+import { dayLabel, formatMoney, roundMoneyText, shortDate } from '../../lib/format.ts'
 import { Markdown } from '../../components/Markdown.tsx'
 import { isBudgetRef } from '../../lib/derive.ts'
 import { useBudgetCurrency } from '../../lib/settings.ts'
@@ -39,6 +39,9 @@ export default function BudgetView({ trip }: { trip: Trip }) {
     )
   }
 
+  /** 主币种下有钱才画图（分组图例、占比条、按类目、按天）—— 全是 0 的图表只有空标题 */
+  const charted = model.total > 0
+
   return (
     <div className="mx-auto max-w-3xl px-4 pb-24 pt-8">
       {/* 头部：总额是这页的答案，直接给 */}
@@ -63,86 +66,101 @@ export default function BudgetView({ trip }: { trip: Trip }) {
             </div>
           ))}
         </div>
-        <div className="flex gap-5 text-[12px] text-graphite">
-          {GROUP_KEYS.map((g) => (
-            <div key={g}>
-              <span className="flex items-center gap-1.5">
-                <span
-                  className="h-[8px] w-[8px] rounded-full"
-                  style={{ background: `var(--t-${g})`, opacity: g === 'other' ? OTHER_DIM : 1 }}
-                />
-                {GROUPS[g].zh}
-              </span>
-              <div className="tnum mt-0.5 text-[15px] text-ink">
-                {formatMoney(model.byGroup[g], model.currency)}
+        {charted && (
+          <div className="flex gap-5 text-[12px] text-graphite">
+            {GROUP_KEYS.map((g) => (
+              <div key={g}>
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className="h-[8px] w-[8px] rounded-full"
+                    style={{ background: `var(--t-${g})`, opacity: g === 'other' ? OTHER_DIM : 1 }}
+                  />
+                  {GROUPS[g].zh}
+                </span>
+                <div className="tnum mt-0.5 text-[15px] text-ink">
+                  {formatMoney(model.byGroup[g], model.currency)}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* 分组占比条：一根 100% 堆叠条，分段之间 2px 表面缝 */}
-      <CompositionBar
-        comp={model.byGroup}
-        total={model.total}
-        gapPx={2}
-        className="mt-5 h-[14px] rounded-[4px]"
-        segmentTitle={(g) => `${GROUPS[g].zh} ${formatMoney(model.byGroup[g], model.currency)}`}
-      />
+      {/* 主币种下一分钱都没有（选了一个这份行程里没有的币种、或者金额都没识别出来）：
+          图表全是 0，曾经留下几个空标题 —— 直接说清楚，明细照常列 */}
+      {!charted && (
+        <p className="mt-6 text-[13px] leading-relaxed text-graphite">
+          {model.otherCurrencies.length > 0 && model.currency
+            ? `${currencyName(model.currency)}下没有支出，金额都在上面的「另有」里 —— 币种不同，不换算。`
+            : '没有可统计的金额 —— 原文见下面的明细。'}
+        </p>
+      )}
 
-      {/* 按类型的横向条形图。一趟行程实际出现的类型远少于 18 个上限，每根直接标注，不需要图例 */}
-      <section className="mt-10">
-        <h2 className="signage mb-4 text-[11px] text-graphite">按类目</h2>
-        <div className="space-y-2.5">
-          {model.byCategory.map((row) => (
-            <div key={row.category} className="grid grid-cols-[7rem_minmax(0,1fr)_5rem] items-center gap-3">
-              <span className="flex items-center gap-2 text-[12.5px] text-soft">
-                <CategoryChip category={row.category} size={18} />
-                {CATEGORIES[row.category].zh}
-              </span>
-              <div className="h-[10px] overflow-hidden rounded-r-[3px]">
-                <div
-                  className="h-full rounded-r-[3px]"
-                  style={{
-                    /* 条色跟类型的族走：玩绿吃粉、住灰行蓝，事务退到半透明灰 */
-                    width: `${(row.amount / model.maxCategory) * 100}%`,
-                    background: `var(${KINDS[CATEGORIES[row.category].kind].cssVar ?? '--g-other'})`,
-                    opacity: CATEGORIES[row.category].kind === 'misc' ? 0.45 : 1,
-                  }}
-                />
-              </div>
-              <span className="tnum text-right text-[13px] text-ink">
-                {formatMoney(row.amount, model.currency)}
-              </span>
-            </div>
-          ))}
-        </div>
-      </section>
+      {charted && (
+        <>
+          {/* 分组占比条：一根 100% 堆叠条，分段之间 2px 表面缝 */}
+          <CompositionBar
+            comp={model.byGroup}
+            gapPx={2}
+            className="mt-5 h-[14px] rounded-[4px]"
+            segmentTitle={(g) => `${GROUPS[g].zh} ${formatMoney(model.byGroup[g], model.currency)}`}
+          />
 
-      {/* 按天 */}
-      <section className="mt-10">
-        <h2 className="signage mb-4 text-[11px] text-graphite">按天</h2>
-        <div className="space-y-2.5">
-          {model.byDay.map((row) => (
-            <div key={row.index} className="grid grid-cols-[7rem_minmax(0,1fr)_5rem] items-center gap-3">
-              <span className="text-[12.5px] text-soft">
-                <span className="signage text-[10px] text-graphite">Day {row.index}</span>
-                <span className="tnum ml-1.5">{shortDate(row.date)}</span>
-              </span>
-              {/* 分母是全局 maxDay —— 行与行按同一把尺子比长短，条故意不撑满 */}
-              <CompositionBar
-                comp={row.byGroup}
-                total={model.maxDay}
-                gapPx={2}
-                className="h-[10px] rounded-r-[3px]"
-              />
-              <span className="tnum text-right text-[13px] text-ink">
-                {formatMoney(row.total, model.currency)}
-              </span>
+          {/* 按类型的横向条形图。一趟行程实际出现的类型远少于 18 个上限，每根直接标注，不需要图例 */}
+          <section className="mt-10">
+            <h2 className="signage mb-4 text-[11px] text-graphite">按类目</h2>
+            <div className="space-y-2.5">
+              {model.byCategory.map((row) => (
+                <div key={row.category} className="grid grid-cols-[7rem_minmax(0,1fr)_5rem] items-center gap-3">
+                  <span className="flex items-center gap-2 text-[12.5px] text-soft">
+                    <CategoryChip category={row.category} size={18} />
+                    {CATEGORIES[row.category].zh}
+                  </span>
+                  <div className="h-[10px] overflow-hidden rounded-r-[3px]">
+                    <div
+                      className="h-full rounded-r-[3px]"
+                      style={{
+                        /* 条色跟类型的族走：玩绿吃粉、住灰行蓝，事务退到半透明灰 */
+                        width: `${(row.amount / model.maxCategory) * 100}%`,
+                        background: kindColor(CATEGORIES[row.category].kind),
+                        opacity: CATEGORIES[row.category].kind === 'misc' ? 0.45 : 1,
+                      }}
+                    />
+                  </div>
+                  <span className="tnum text-right text-[13px] text-ink">
+                    {formatMoney(row.amount, model.currency)}
+                  </span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </section>
+          </section>
+
+          {/* 按天 */}
+          <section className="mt-10">
+            <h2 className="signage mb-4 text-[11px] text-graphite">按天</h2>
+            <div className="space-y-2.5">
+              {model.byDay.map((row) => (
+                <div key={row.index} className="grid grid-cols-[7rem_minmax(0,1fr)_5rem] items-center gap-3">
+                  <span className="text-[12.5px] text-soft">
+                    <span className="signage text-[10px] text-graphite">{dayLabel(row.index)}</span>
+                    <span className="tnum ml-1.5">{shortDate(row.date)}</span>
+                  </span>
+                  {/* 分母是全局 maxDay —— 行与行按同一把尺子比长短，条故意不撑满 */}
+                  <CompositionBar
+                    comp={row.byGroup}
+                    scale={model.maxDay}
+                    gapPx={2}
+                    className="h-[10px] rounded-r-[3px]"
+                  />
+                  <span className="tnum text-right text-[13px] text-ink">
+                    {formatMoney(row.total, model.currency)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
 
       {/* 明细表：图表之外必须有可核对的数字来源 */}
       <section className="mt-10">
@@ -153,7 +171,7 @@ export default function BudgetView({ trip }: { trip: Trip }) {
               <tr className="text-left text-[11px] text-graphite">
                 <th className="py-1.5 pr-2 font-normal">日期</th>
                 <th className="py-1.5 pr-3 font-normal">项目</th>
-                <th className="py-1.5 pr-3 font-normal">原文</th>
+                <th className="hidden py-1.5 pr-3 font-normal sm:table-cell">原文</th>
                 <th className="py-1.5 text-right font-normal">金额</th>
               </tr>
             </thead>
@@ -172,8 +190,12 @@ export default function BudgetView({ trip }: { trip: Trip }) {
                         </span>
                       )}
                     </span>
+                    {/* 窄屏没有原文那一列（四列挤不下，金额列曾被挤出屏幕）—— 原文挪到项目名下面一行 */}
+                    <span className="mt-0.5 block text-[11.5px] leading-snug text-graphite sm:hidden">
+                      {roundMoneyText(it.raw)}
+                    </span>
                   </td>
-                  <td className="max-w-[16rem] truncate py-2 pr-3 text-graphite" title={it.raw}>
+                  <td className="hidden max-w-[16rem] truncate py-2 pr-3 text-graphite sm:table-cell" title={it.raw}>
                     {roundMoneyText(it.raw)}
                   </td>
                   <td className="tnum py-2 text-right whitespace-nowrap text-ink">

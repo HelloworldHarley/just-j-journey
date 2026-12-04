@@ -1,11 +1,12 @@
+import { Fragment } from 'react'
 import { Armchair, ArrowLeftRight, Luggage } from 'lucide-react'
-import { TRANSPORTS, type Transport, type TransportMode, type TransportStop } from '@jjj/schema'
+import { TRANSPORTS, type Transport, type TransportMode } from '@jjj/schema'
 import { iconFor } from '../../lib/icons.tsx'
 import { timelineDates } from '@jjj/tripmd'
 import { formatDurationCompact, roundMoneyText } from '../../lib/format.ts'
-import { segFlyDurations } from '../../lib/segment-durations.ts'
+import { ticketSegments } from '../../lib/segment-durations.ts'
 import { Arrow, DateLine, Dot, Field, SlotText, TimeStack } from './ticket-parts.tsx'
-import { SHOW_EMPTY_SLOTS, shownTerms } from '../../lib/public.ts'
+import { showsField, shownTerms } from '../../lib/public.ts'
 
 /**
  * 长途换乘时间轴 —— 电子客票的版式，不钉死为航班（mode 决定图标与槽位文案）：
@@ -71,14 +72,9 @@ export function TransportTimeline({
   )
 }
 
-type Seg =
-  | { kind: 'fly'; min: number | null; grow: number }
-  | { kind: 'wait'; stop: TransportStop; grow: number }
-
 function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
   const slots = MODE_SLOTS[flight.mode]
   const ModeIcon = iconFor(TRANSPORTS[flight.mode].icon)
-  const stops = flight.stops
   // 舱位行：直飞一行（顶层班次/客舱/座位），中转每段一行（legs，缺的客舱/座位从顶层兜底）
   const cabinRows =
     flight.legs.length > 0
@@ -93,28 +89,15 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
   const dates = timelineDates(flight, date)
   const depDate = dates.dep
 
-  const flyMins = segFlyDurations(flight)
+  // 三行（时刻 / 线 / 地点）必须逐段同宽才能对齐 —— 宽度、最小宽度、线上用时都在 ticketSegments
+  const segs = ticketSegments(flight)
   let waitIdx = -1
-  const segs: Seg[] = []
-  for (let i = 0; i <= stops.length; i++) {
-    segs.push({ kind: 'fly', min: flyMins[i] ?? null, grow: flyMins[i] ?? 180 })
-    const stop = stops[i]
-    if (stop) segs.push({ kind: 'wait', stop, grow: stop.waitMin ?? 60 })
-  }
-  // 三行（分段时长 / 线 / 节点）必须逐段同宽才能对齐 —— 统一的最小宽度。
-  // 行进段也要有下限：段两端各压着一个时刻标签（居中于端点），比例过悬殊时
-  // 短段会被压到几十像素，两个标签直接叠在一起。比例失真好过读不出来。
-  const minW = (s: Seg, i: number): string => {
-    if (s.kind === 'wait') return s.stop.depAirport ? '8rem' : '4.5rem'
-    // 首尾段外侧压着 15px 的大时刻，中间段两侧只有 11px 小时刻
-    return i === 0 || i === segs.length - 1 ? '4.75rem' : '3rem'
-  }
 
   // 条款行的三格。舱位格按 mode 决定有没有（单轨、步行没有座席这回事），且中转时一段一行，
   // 所以单独判；托运 / 退改是普通的「标签 + 值」，缺值画不画交给 shownTerms。
   // mode 没有行李这一格（步行、网约车）时不留空槽，但作者真写了 baggage 就照画 —— 静默丢数据是 bug
   const hasCabinRow =
-    (SHOW_EMPTY_SLOTS && slots.cabin !== null) || cabinRows.some((r) => r.number || r.cabin || r.seat)
+    cabinRows.some((r) => r.number || r.cabin || r.seat) || (slots.cabin !== null && showsField(undefined))
   const terms = shownTerms([
     ...(slots.bag !== null || flight.baggage ? [{ label: slots.bag ?? '行李', value: flight.baggage, Icon: Luggage }] : []),
     { label: '退改', value: flight.refund, Icon: ArrowLeftRight },
@@ -134,10 +117,11 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
           <ModeIcon size={12} className="shrink-0 text-graphite" aria-hidden />
           <SlotText value={flight.carrier} hint={slots.who} />
         </span>
-        {(flight.durationMin !== null || SHOW_EMPTY_SLOTS) && (
-          <span className="tnum text-graphite">
-            {flight.durationMin !== null ? `全程 ${formatDurationCompact(flight.durationMin)}` : '全程 —'}
-          </span>
+        {/* 全程没写：完整版留一个写着「全程」的待填槽（和旁边的「航司」槽同一种画法），公开版整格不画 */}
+        {flight.durationMin !== null ? (
+          <span className="tnum text-graphite">全程 {formatDurationCompact(flight.durationMin)}</span>
+        ) : (
+          <SlotText value={undefined} hint="全程" />
         )}
         {/* 票价钉右上角：订好了是金色金额，没订是等着填的预算槽；公开版没钱这一格 */}
         {flight.price ? (
@@ -166,7 +150,7 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
               <span
                 key={i}
                 className="relative h-8"
-                style={{ flexGrow: s.grow, flexBasis: 0, minWidth: minW(s, i) }}
+                style={{ flexGrow: s.grow, flexBasis: 0, minWidth: s.minW }}
               >
                 {s.stop.arrTime && (
                   <span className="absolute bottom-0 left-0 flex -translate-x-1/2 flex-col items-center">
@@ -189,7 +173,7 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
               className={`flex gap-2 ${
                 first && last ? 'justify-between' : first ? 'justify-start' : last ? 'justify-end' : ''
               }`}
-              style={{ flexGrow: s.grow, flexBasis: 0, minWidth: minW(s, i) }}
+              style={{ flexGrow: s.grow, flexBasis: 0, minWidth: s.minW }}
             >
               {first && <TimeStack time={flight.depTime} date={depDate} align="left" />}
               {last && (
@@ -208,21 +192,11 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
         {segs.map((s, i) => {
           const first = i === 0
           const last = i === segs.length - 1
-          const label =
-            stops.length > 0
-              ? s.kind === 'fly'
-                ? s.min !== null
-                  ? formatDurationCompact(s.min)
-                  : ''
-                : s.stop.waitMin !== null
-                  ? formatDurationCompact(s.stop.waitMin)
-                  : '—'
-              : ''
           return (
             <span
               key={i}
               className="relative flex items-center"
-              style={{ flexGrow: s.grow, flexBasis: 0, minWidth: minW(s, i) }}
+              style={{ flexGrow: s.grow, flexBasis: 0, minWidth: s.minW }}
             >
               {s.kind === 'fly' ? (
                 <>
@@ -237,13 +211,13 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
                   <Dot small />
                 </>
               )}
-              {label && (
+              {s.label && (
                 <span
                   className="tnum absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2
                              whitespace-nowrap bg-[var(--paper-sunken)] px-1 text-[9.5px]
                              leading-none text-graphite"
                 >
-                  {label}
+                  {s.label}
                 </span>
               )}
             </span>
@@ -262,7 +236,7 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
               <span
                 key={i}
                 className="truncate text-center text-[10.5px] leading-4 text-graphite"
-                style={{ flexGrow: s.grow, flexBasis: 0, minWidth: minW(s, i) }}
+                style={{ flexGrow: s.grow, flexBasis: 0, minWidth: s.minW }}
               >
                 {s.stop.airport ?? slots.stop}
               </span>
@@ -270,7 +244,7 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
               <span
                 key={i}
                 className="relative h-4 text-[10.5px] leading-4 text-graphite"
-                style={{ flexGrow: s.grow, flexBasis: 0, minWidth: minW(s, i) }}
+                style={{ flexGrow: s.grow, flexBasis: 0, minWidth: s.minW }}
               >
                 <span className="absolute left-0 top-0 max-w-[7rem] -translate-x-1/2 overflow-hidden text-ellipsis whitespace-nowrap">
                   {s.stop.airport ?? slots.stop}
@@ -287,7 +261,7 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
               className={`flex gap-2 text-[10.5px] leading-4 ${
                 first && last ? 'justify-between' : first ? 'justify-start' : last ? 'justify-end' : ''
               }`}
-              style={{ flexGrow: s.grow, flexBasis: 0, minWidth: minW(s, i) }}
+              style={{ flexGrow: s.grow, flexBasis: 0, minWidth: s.minW }}
             >
               {/* 两端各自包一层：公开版里被抹掉的那一端 SlotText 返回 null，
                   不留这个空盒的话 justify-between 只剩一个子元素，
@@ -330,12 +304,18 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
                   <span className="text-graphite">{slots.cabin ?? '舱位'}</span>
                   <span className="flex flex-col">
                     {cabinRows.map((r, i) => (
+                      // 分隔点只夹在画出来的格子之间：公开版只剩班次号时曾画成「DL7 · ·」
                       <span key={i} className="flex h-[18px] items-center gap-x-1.5">
-                        <SlotText value={r.number} hint="班次" mono />
-                        <span className="text-graphite/60">·</span>
-                        <SlotText value={r.cabin} hint="客舱" />
-                        <span className="text-graphite/60">·</span>
-                        <SlotText value={r.seat} hint="座位" />
+                        {shownTerms([
+                          { value: r.number, hint: '班次', mono: true },
+                          { value: r.cabin, hint: '客舱', mono: false },
+                          { value: r.seat, hint: '座位', mono: false },
+                        ]).map((p, j) => (
+                          <Fragment key={p.hint}>
+                            {j > 0 && <span className="text-graphite/60">·</span>}
+                            <SlotText value={p.value} hint={p.hint} mono={p.mono} />
+                          </Fragment>
+                        ))}
                       </span>
                     ))}
                   </span>

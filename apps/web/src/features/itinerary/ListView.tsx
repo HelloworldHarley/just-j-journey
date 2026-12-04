@@ -1,59 +1,47 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useLocation } from 'react-router-dom'
 import { ChevronDown, MoveRight, Sunrise as SunriseIcon, Sunset as SunsetIcon } from 'lucide-react'
-import { CATEGORIES, type Day, type Trip } from '@jjj/schema'
+import type { Day, Trip } from '@jjj/schema'
 import { daySpan, resolveDetails } from '@jjj/tripmd'
 import { DayTimeline } from './DayTimeline.tsx'
 import { Markdown } from '../../components/Markdown.tsx'
-import { formatMinutes, shortDate } from '../../lib/format.ts'
+import { dayLabel, formatMinutes, shortDate } from '../../lib/format.ts'
 import { todayIso } from '../../lib/time.ts'
 import { useFavorites } from '../../data/useFavorites.ts'
 import { DayRail } from './DayRail.tsx'
 import { RailLayout } from '../../components/RailLayout.tsx'
-import { SPY_SCROLL_MARGIN, useScrollSpy } from '../../lib/useScrollSpy.ts'
-import { readViewState, writeViewState } from '../../lib/settings.ts'
-import { FilterBar, type EventFilter } from './FilterBar.tsx'
+import { useScrollSpy } from '../../lib/useScrollSpy.ts'
+import { VIEW_KEYS, useViewState } from '../../lib/settings.ts'
+import { dayAnchor, useListFocus } from '../../lib/nav.ts'
+import { isBookingView, visibleEvents, type EventFilter } from '../../lib/list-filter.ts'
+import { FilterBar } from './FilterBar.tsx'
 
-const DETAIL_KEY = 'jjj:detail'
+const DETAIL_MODES = ['full', 'brief'] as const
 
 export default function ListView({ trip }: { trip: Trip }) {
   const places = useMemo(() => new Map(trip.places.map((p) => [p.id, p])), [trip.places])
   const favorites = useFavorites(trip.id)
   const today = todayIso(trip.timezone)
-  const spy = useScrollSpy(trip.days.length)
+  const spy = useScrollSpy()
   const [filter, setFilter] = useState<EventFilter>('all')
   // 全局详略。默认「详」；选择记住，下次打开还是你上次的读法
-  const [detail, setDetail] = useState(() => readViewState(DETAIL_KEY) !== 'brief')
-  const setDetailPersist = (d: boolean) => {
-    setDetail(d)
-    writeViewState(DETAIL_KEY, d ? 'full' : 'brief')
-  }
+  const [detailMode, setDetailMode] = useViewState(VIEW_KEYS.detail, DETAIL_MODES, 'full')
+  const detail = detailMode === 'full'
 
   // 信息模块的归属：`detail:` 首次引用的卡片长出模块。
-  // dup = 之后的简单提及（回酒店、还车），住/行视图里藏起来
+  // dup = 之后的简单提及（回酒店、还车），住/行视图里藏起来（规则在 list-filter.ts）
   const details = useMemo(() => resolveDetails(trip), [trip])
-  const { dup } = details
-
-  // 筛选是「过滤事件」而不是「过滤天」：玩/吃保留天的骨架，只隐藏不匹配的卡片。
-  // 住/行额外去重 —— 同一家酒店 / 同一辆租车只留最开始那张卡。
-  const matches = (e: Trip['days'][number]['events'][number]): boolean => {
-    if (filter === 'all') return true
-    if (filter === 'faved') return favorites.has(e.id)
-    if (CATEGORIES[e.category].kind !== filter) return false
-    if ((filter === 'stay' || filter === 'move') && dup.has(e.id)) return false
-    return true
-  }
+  const visible = visibleEvents(trip.days, filter, { isFaved: favorites.has, dup: details.dup })
   /** 住/行是「订好的东西一览」：极简眉头、去时间列、没货的天直接不出现 */
-  const bookingView = filter === 'stay' || filter === 'move'
+  const bookingView = isBookingView(filter)
 
   /*
     进场定位。两个来源，由这一处统一决定滚到哪 —— 分散到各处会互相抢：
 
-    - 从日历下钻过来：路由 state 带着锚点 id（事件卡或 `day-N` 分区）
+    - 从日历 / 地图下钻过来：路由 state 带着锚点 id（事件卡或一天的分区）
     - 平时打开：当前日期落在行程区间内就滚到今天。旅行中最常见的动作是
       「我现在该干嘛」，不该让人每次都自己找
   */
-  const focus = (useLocation().state as { focus?: string } | null)?.focus
+  const focus = useListFocus()
   useEffect(() => {
     if (focus) {
       document.getElementById(focus)?.scrollIntoView({ block: 'start' })
@@ -61,7 +49,7 @@ export default function ListView({ trip }: { trip: Trip }) {
     }
     const i = trip.days.findIndex((d) => d.date === today)
     if (i >= 0) spy.jumpTo(i)
-    // 只在换行程 / 换锚点时跑：把 spy、today 加进依赖会在每次 spy 重建时把
+    // 只在换行程 / 换锚点时跑：把 spy、today 加进依赖会在每次重建时把
     // 视图弹回今天，用户滚动的位置就保不住了。仓库里没有 ESLint，不需要抑制注释。
   }, [trip.id, focus])
 
@@ -71,40 +59,29 @@ export default function ListView({ trip }: { trip: Trip }) {
         value={filter}
         onChange={setFilter}
         detail={detail}
-        onDetailChange={setDetailPersist}
+        onDetailChange={(d) => setDetailMode(d ? 'full' : 'brief')}
       />
 
-      <RailLayout
-        rail={
-          <DayRail
-            days={trip.days}
-            activeIndex={spy.active}
-            todayDate={today}
-            onJump={spy.jumpTo}
-          />
-        }
-      >
+      <RailLayout rail={<DayRail days={trip.days} spy={spy} todayDate={today} />}>
         {trip.days.map((day, i) => {
-          const visible = day.events.filter(matches)
-          if (bookingView && visible.length === 0) return null
+          const events = visible[i]
+          if (!events) return null
           return (
             <section
               key={day.index}
-              id={`day-${day.index}`}
+              id={dayAnchor(day.index)}
               ref={spy.register(i)}
-              className="pt-11"
-              /* 与 useScrollSpy 的判定区上沿绑定，见 SPY_SCROLL_MARGIN 的注释 */
-              style={{ scrollMarginTop: SPY_SCROLL_MARGIN }}
+              className="scroll-mt-[var(--chrome-h)] pt-11"
             >
               <DayHeader
                 day={day}
                 isToday={day.date === today}
-                events={visible}
+                events={events}
                 detail={detail}
                 minimal={bookingView}
               />
               <DayTimeline
-                day={filter === 'all' ? day : { ...day, events: visible, legs: [] }}
+                day={filter === 'all' ? day : { ...day, events, legs: [] }}
                 places={places}
                 favorites={favorites}
                 connectors={filter === 'all'}
@@ -112,7 +89,7 @@ export default function ListView({ trip }: { trip: Trip }) {
                 detail={detail}
                 details={details}
               />
-              {!bookingView && filter !== 'all' && visible.length === 0 && (
+              {!bookingView && filter !== 'all' && events.length === 0 && (
                 <p className="py-3 text-[12.5px] text-graphite">这天没有匹配的安排。</p>
               )}
             </section>
@@ -163,7 +140,7 @@ function DayHeader({
       {/* 第一行：定位锚 + 日升日落 */}
       <div className="flex items-baseline justify-between gap-3">
         <div className="flex items-baseline gap-3">
-          <span className="signage text-[15px] text-ink">Day {day.index}</span>
+          <span className="signage text-[15px] text-ink">{dayLabel(day.index)}</span>
           <span className="tnum text-[14px] text-soft">{shortDate(day.date)}</span>
           <span className="text-[14px] text-graphite">{day.weekday}</span>
           {!minimal && isToday && (
