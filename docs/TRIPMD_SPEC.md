@@ -351,7 +351,7 @@ from_stay: {mode: walk, minutes: 22, km: 1.7, label: 顺 Westlake Ave 南行下�
 | `flags` | | `tentative` `optional` `needs-booking`（`warning` 已废弃，见下方「状态」） |
 | `id` | | 一般不写。收藏星标和日历按事件 id 认人，见下方「事件 id」 |
 | `cost` | | 自由文本，如 `约 $70/人`。解析器自动抽金额进预算统计，写法见下方「金额」 |
-| `booking` | | `{status: required\|booked\|none, deadline: YYYY-MM-DD, note: ...}`。`status` 也认 `需预订`/`待订`、`已预订`/`已订`、`无需预订`/`不用订`；缺省 `required`；`deadline` 必须是真实日期 |
+| `booking` | | `{status: required\|booked\|none, deadline: YYYY-MM-DD, note: ...}`。`status` 也认 `需预订`/`待订`、`已预订`/`已订`、`无需预订`/`不用订`；缺省 `required`；`deadline` 必须是真实日期。写了预订块就以它为准，`needs-booking` 标记只在没写预订块时算数；两者矛盾（标了 `needs-booking`，预订块却写已预订 / 无需预订）会警告 |
 | `notes` | | **注意条目**，字符串列表。截止、防盗、必带装备、营业时间坑…… 一条一个坑，UI 渲染成与「如果」同款的红色「注意」条目行。有坑写这里，不要埋在正文散文里 |
 | `detail` | | **前置记录引用**：写顶层 `trip-transports` / `trip-stays` / `trip-rentals` 里某条记录的 `what`。首次引用（按日期序）的卡片长出信息模块/票面时间轴，之后的引用是简单提及（住/行视图里去重隐藏）。引用不存在或跨块重名都会报错。事件上**不再**写 `transport:` 内联明细 |
 | `to_next` | | `{mode, minutes, km, label, note}` —— 到**下一个事件**怎么走 |
@@ -625,6 +625,8 @@ seattle/plan.md:80  警告  地点 "Kery Park" 未在 `trip-places` 中声明
 警告  Day 2 时间冲突：「提车」结束到「Capitol Hill」开始只有 0 分钟，但这段路要 12 分钟
       差 12 分钟。把前一个事件提早结束，或把后一个推后
 ```
+
+空档按原始差值算：两个事件本身就重叠时是负数，差多少会把重叠也算进去（重叠 30 分钟、路上 20 分钟，差 50 分钟）。路程没写分钟数时报「时段重叠」。时段事件（`afternoon`）和全天事件只有名义窗口，不参与这项检查。列表里的冲突徽标与这里是同一个算法。
 
 **3. 时间倒退** —— 事件没按时间先后书写。
 
