@@ -1,0 +1,98 @@
+import { DiagnosticBag } from './diagnostics.ts'
+import { frontmatterEnd, lex, splitLines } from './lexer.ts'
+import { asRecord, isWritten, type Cursor, type Rec } from './read.ts'
+import { scanSections } from './sections.ts'
+import { formatLatLng, placeKey } from './values.ts'
+
+/**
+ * 定点改写 plan.md：只改要改的那一行，文件其余部分一个字节不动。
+ *
+ * 不走 parse → serialize 往返：serialize 会把整份文件重排成规范形态，作者手写的注释、
+ * 排版、区块顺序全没了 —— 为了改一行付这个代价不值。改哪一行由解析器自己的读法定位
+ * （lexer 认 frontmatter 与围栏、读取层给出每条记录每个键的行），解析器读哪条就改哪条。
+ * 改完由调用方再 parse 一遍验收（解析器仍是唯一校验器）。
+ *
+ * 换行跟着原文件走：按任一种换行切开，用文件里第一种换行拼回 —— CRLF 的文件改出来还是 CRLF。
+ * （同一个文件混用几种换行的，会被统一成第一种。）
+ */
+function linesOf(md: string): { lines: string[]; eol: string } {
+  return { lines: splitLines(md), eol: /\r\n|\r|\n/.exec(md)?.[0] ?? '\n' }
+}
+
+/**
+ * 只改 frontmatter 里的一个标量键。
+ *
+ * `value` 按原样写进去、不加引号 —— 枚举值（public / private）用不着；需要引号的值调用方自己包。
+ * `value` 为 null 表示删掉这一行：缺省值不写，与 serialize 的口径一致。
+ */
+export function setFrontmatterScalar(md: string, key: string, value: string | null): string {
+  const { lines, eol } = linesOf(md)
+  const end = frontmatterEnd(lines)
+  if (end === null) throw new Error('缺少 frontmatter：文件必须以 --- 开头')
+  if (end === 'unclosed') throw new Error('frontmatter 没有闭合的 ---')
+
+  const isKey = new RegExp(`^${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:`)
+  const at = lines.findIndex((l, i) => i > 0 && i < end && isKey.test(l))
+  const line = value === null ? null : `${key}: ${value}`
+
+  if (at !== -1) {
+    if (line === null) lines.splice(at, 1)
+    else lines[at] = line
+  } else if (line !== null) {
+    lines.splice(end, 0, line) // 新键追加在闭合 --- 之前
+  }
+  return lines.join(eol)
+}
+
+export interface PlaceCoord {
+  name: string
+  /** [lng, lat] */
+  coord: [number, number]
+}
+
+/**
+ * 给 `trip-places` 里还没有坐标的地点补一行 `coord:`（enrich 补坐标用）。
+ *
+ * 记录按解析器的方式找：只看真正的 `trip-places` 块（附录、正文里的代码示例不算），
+ * 名字按 `placeKey` 比、同名取第一条（与解析器保留第一条一致），`~~~` 围栏、name 不在第一个键都照认。
+ * 插在 `en` 那行之后，没有 en 就插在 `name` 之后，缩进与这条记录的键对齐。
+ * 已有坐标、找不到、一行写完的 `{…}` 记录跳过，并说明原因
+ */
+export function setPlaceCoords(md: string, wanted: readonly PlaceCoord[]): { md: string; skipped: { name: string; why: string }[] } {
+  const records: { rec: Rec; at: Cursor }[] = []
+  for (const fence of scanSections(new DiagnosticBag(), lex(md)).placeFences) {
+    if (!Array.isArray(fence.value)) continue
+    fence.value.forEach((item, i) => {
+      const rec = asRecord(item)
+      if (rec) records.push({ rec, at: fence.cursor.child(i) })
+    })
+  }
+
+  const { lines, eol } = linesOf(md)
+  const inserts: { after: number; text: string }[] = []
+  const skipped: { name: string; why: string }[] = []
+  for (const { name, coord } of wanted) {
+    const hit = records.find((r) => isWritten(r.rec['name']) && placeKey(String(r.rec['name'])) === placeKey(name))
+    if (!hit) {
+      skipped.push({ name, why: '在 trip-places 里找不到同名记录' })
+      continue
+    }
+    if (isWritten(hit.rec['coord'])) {
+      skipped.push({ name, why: '已经有 coord 了' })
+      continue
+    }
+    const nameLine = hit.at.lineOf('name')
+    const text = lines[nameLine - 1] ?? ''
+    const col = text.search(/\bname\s*:/)
+    if (col < 0 || text.slice(0, col).includes('{')) {
+      skipped.push({ name, why: '这条是一行写完的 {…}，没法另起一行' })
+      continue
+    }
+    const enKey = ['en', 'nameEn'].find((k) => isWritten(hit.rec[k]))
+    inserts.push({ after: enKey ? hit.at.lineOf(enKey) : nameLine, text: `${' '.repeat(col)}coord: ${formatLatLng(coord)}` })
+  }
+
+  // 从后往前插，前面记录的行号才不会被移动
+  for (const p of inserts.sort((a, b) => b.after - a.after)) lines.splice(p.after, 0, p.text)
+  return { md: lines.join(eol), skipped }
+}

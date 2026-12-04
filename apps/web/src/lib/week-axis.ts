@@ -1,5 +1,5 @@
 import type { Day, Rental } from '@jjj/schema'
-import { daySpan } from './layout.ts'
+import { MIN_PER_DAY, daySpan } from '@jjj/tripmd'
 
 /**
  * 周视图的纵轴数学 —— 分钟换成百分比，组件只管画。
@@ -9,7 +9,6 @@ import { daySpan } from './layout.ts'
  * 一天里真正有事的那 12 小时会被压成半屏。
  */
 
-const DAY_MIN = 1440
 /** 轴至少这么宽，否则只有一两个事件的一页会被拉成巨型方块 */
 const MIN_SPAN_MIN = 8 * 60
 
@@ -42,8 +41,8 @@ export function computeWeekAxis(days: Day[]): WeekAxis {
   if (to - from < MIN_SPAN_MIN) {
     // 优先往下补（晚上的空白比清晨的更常被用到），不够再往上
     to = from + MIN_SPAN_MIN
-    if (to > DAY_MIN + 6 * 60) {
-      to = DAY_MIN + 6 * 60
+    if (to > MIN_PER_DAY + 6 * 60) {
+      to = MIN_PER_DAY + 6 * 60
       from = to - MIN_SPAN_MIN
     }
   }
@@ -111,7 +110,7 @@ export function rentalBandForColumn(
   const startMin = columnDate === rental.from.date ? rental.from.minute : 0
   // 「铺到列底」的列底是轴底，不是 24:00 —— 轴可以 > 1440（跨午夜时拉长），
   // 只铺到 1440 会在午夜刻度处留一截没底色的空白，而那段人明明还有车
-  const endMin = columnDate === rental.to.date ? rental.to.minute : Math.max(DAY_MIN, axis.to)
+  const endMin = columnDate === rental.to.date ? rental.to.minute : Math.max(MIN_PER_DAY, axis.to)
   if (endMin <= startMin) return null
 
   return {

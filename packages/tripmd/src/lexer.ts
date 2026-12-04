@@ -31,25 +31,31 @@ export type Token =
  */
 const FENCE_RE = /^( {0,3})(?:(`{3,})([^`]*)|(~{3,})(.*))$/
 
+/**
+ * frontmatter 的闭合 `---` 在第几行（下标）。第一行不是 `---` 就没有 frontmatter（null）；
+ * 开了头却没有闭合的 `---` 是 'unclosed'。解析器与定点改写（`setFrontmatterScalar`）共用这一个判断 ——
+ * 曾各扫一遍，对换行的理解不一样
+ */
+export function frontmatterEnd(lines: readonly string[]): number | 'unclosed' | null {
+  if (lines[0]?.replace(/^\uFEFF/, '').trim() !== '---') return null
+  const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---')
+  return end > 0 ? end : 'unclosed'
+}
+
+/** 按任一种换行切行：`\r\n`、`\n`、老式的单个 `\r` */
+export const splitLines = (src: string): string[] => src.split(/\r\n|\r|\n/)
+
 export function lex(src: string): Token[] {
-  // 统一换行符；BOM 会让 frontmatter 的 --- 匹配失败，先剥掉
-  const lines = src.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n')
+  // BOM 会让 frontmatter 的 --- 匹配失败，先剥掉
+  const lines = splitLines(src.replace(/^\uFEFF/, ''))
   const tokens: Token[] = []
   let i = 0
 
   // ── frontmatter：仅当文件第一行就是 --- 时成立 ──
-  if (lines[0]?.trim() === '---') {
-    let end = -1
-    for (let j = 1; j < lines.length; j++) {
-      if (lines[j]?.trim() === '---') {
-        end = j
-        break
-      }
-    }
-    if (end > 0) {
-      tokens.push({ kind: 'frontmatter', line: 2, yaml: lines.slice(1, end).join('\n') })
-      i = end + 1
-    }
+  const end = frontmatterEnd(lines)
+  if (typeof end === 'number') {
+    tokens.push({ kind: 'frontmatter', line: 2, yaml: lines.slice(1, end).join('\n') })
+    i = end + 1
   }
 
   for (; i < lines.length; i++) {

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ChevronDown, ChevronRight, Split, Star, TriangleAlert } from 'lucide-react'
 import {
   CATEGORIES,
-  PERIOD_ZH,
+  FLAGS,
   TRANSPORTS,
   type Day,
   type Journey,
@@ -13,12 +13,20 @@ import {
   type TripEvent,
 } from '@jjj/schema'
 import { buildTimeline, isConflict, type LegRow } from '../../lib/layout.ts'
-import { placeQuery, resolvePeriod, type ResolvedDetails } from '@jjj/tripmd'
+import {
+  BOOKING_LABEL,
+  bookingState,
+  isTimeRange,
+  placeQuery,
+  ticketOf,
+  timeLabel,
+  type ResolvedDetails,
+} from '@jjj/tripmd'
 import type { Favorites } from '../../data/useFavorites.ts'
 import { iconFor } from '../../lib/icons.tsx'
 import { CategoryChip, kindVars } from '../../components/CategoryChip.tsx'
 import { TransportTimeline } from './TransportTimeline.tsx'
-import { fmtDurationZh, formatMinutes } from '../../lib/format.ts'
+import { formatDurationZh, formatMinutes } from '../../lib/format.ts'
 import { CostText, RentalModule, StayModule } from './modules.tsx'
 import { MapLinkButton } from '../../components/MapLinkButton.tsx'
 import { Markdown } from '../../components/Markdown.tsx'
@@ -132,14 +140,13 @@ function EventCard({
   const faved = favorites.has(event.id)
   const tentative = event.flags.includes('tentative')
   const optional = event.flags.includes('optional')
-  // 预订角标（需预订 / 已预订 / 待订）在公开版里不出现：sanitize 把 booking 块与 needs-booking 标记都去掉了，这里不用分支
-  const needsBooking = event.flags.includes('needs-booking') && !event.booking
-  const bookingStatus = event.booking?.status ?? 'none'
-  const isPeriod = event.timeKind === 'period' || event.timeKind === 'allday'
+  // 预订角标（待订 / 已预订）在公开版里不出现：sanitize 把 booking 块与 needs-booking 标记都去掉了，这里不用分支
+  const booking = bookingState(event)
+  const ticket = ticketOf(event, journey)
 
   // 预订状态并进标题角标后，booking 块里的截止/备注下沉到注意条目盒 —— 不静默丢数据
   const bookingNotes =
-    event.booking && bookingStatus !== 'none'
+    event.booking && event.booking.status !== 'none'
       ? [
           event.booking.deadline ? `预订截止 ${event.booking.deadline}` : undefined,
           event.booking.note,
@@ -186,9 +193,9 @@ function EventCard({
           <div
             className={`tnum text-[13.5px] leading-7 ${faved ? 'font-medium text-ink' : 'text-soft'}`}
           >
-            {isPeriod ? periodLabel(event) : formatMinutes(event.startMin)}
+            {timeLabel(event)}
           </div>
-          {event.timeKind === 'exact' && (
+          {isTimeRange(event) && (
             <div className="tnum -mt-1 text-[11px] leading-5 text-graphite">
               {formatMinutes(event.endMin)}
             </div>
@@ -205,10 +212,9 @@ function EventCard({
             <span className="min-w-0">
               <span className="mr-1.5 text-[12px] font-normal text-graphite">{cat.zh}</span>
               {event.title}
-              {tentative && <InlineBadge tone="muted">待定</InlineBadge>}
-              {bookingStatus === 'required' && <InlineBadge tone="todo">需预订</InlineBadge>}
-              {bookingStatus === 'booked' && <InlineBadge tone="muted">已预订</InlineBadge>}
-              {needsBooking && <InlineBadge tone="todo">待订</InlineBadge>}
+              {tentative && <InlineBadge tone="muted">{FLAGS.tentative.zh}</InlineBadge>}
+              {booking === 'todo' && <InlineBadge tone="todo">{BOOKING_LABEL.todo}</InlineBadge>}
+              {booking === 'booked' && <InlineBadge tone="muted">{BOOKING_LABEL.booked}</InlineBadge>}
             </span>
           </h4>
           <div className="flex shrink-0 items-center gap-1.5">
@@ -232,11 +238,11 @@ function EventCard({
           </div>
         )}
 
-        {/* 信息模块：换乘时间轴（有 transport 块就画；flight 没写块画待填骨架，公开版不画骨架）、
+        {/* 信息模块：换乘时间轴（画不画、画什么由 ticketOf 定；待填骨架是给作者的提醒，公开版不画）、
             住宿区间（只在区间首晚的入住卡上）、租车区间（取车卡上）、预订 */}
-        {journey && journey.transports.length > 0 ? (
-          <TransportTimeline transports={journey.transports} date={date} />
-        ) : event.category === 'flight' && !PUBLIC_BUILD ? (
+        {Array.isArray(ticket) ? (
+          <TransportTimeline transports={ticket} date={date} />
+        ) : ticket === 'todo' && !PUBLIC_BUILD ? (
           <TransportTimeline transports={[EMPTY_TRANSPORT]} date={date} />
         ) : null}
         {stay && <StayModule stay={stay} />}
@@ -367,14 +373,14 @@ function LegConnector({ row, places }: { row: LegRow; places: Map<string, Place>
         <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
           <Icon size={13} aria-hidden />
           {t.zh}
-          {leg.durationMin !== null && <span className="tnum">{fmtDurationZh(leg.durationMin)}</span>}
+          {leg.durationMin !== null && <span className="tnum">{formatDurationZh(leg.durationMin)}</span>}
           {leg.distanceKm !== null && <span className="tnum">{leg.distanceKm} km</span>}
         </span>
         {leg.label && <span className="min-w-0 truncate">{leg.label}</span>}
         {conflict && (
           <span
             className="tight-badge tnum whitespace-nowrap rounded-sm px-1.5 py-px text-[10.5px] font-medium"
-            title={`空档 ${row.gapMin} 分钟，但这段路要 ${leg.durationMin} 分钟`}
+            title={`${(row.gapMin ?? 0) < 0 ? `两个事件重叠 ${-(row.gapMin ?? 0)} 分钟` : `空档 ${row.gapMin} 分钟`}，这段路还要 ${leg.durationMin} 分钟`}
           >
             差 {-(slackMin as number)} 分
           </span>
@@ -421,7 +427,7 @@ function IdleConnector({
         ) : (
           labelled && (
             <>
-              <span className="tnum">{fmtDurationZh(minutes)}</span> 空档
+              <span className="tnum">{formatDurationZh(minutes)}</span> 空档
             </>
           )
         )}
@@ -482,11 +488,5 @@ function FavoriteButton({
       <Star size={15} className={active ? 'fill-current' : ''} aria-hidden />
     </button>
   )
-}
-
-function periodLabel(e: TripEvent): string {
-  if (e.timeKind === 'allday') return '全天'
-  const p = resolvePeriod(e.timeRaw)
-  return p ? PERIOD_ZH[p] : e.timeRaw
 }
 

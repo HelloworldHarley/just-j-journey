@@ -3,11 +3,10 @@ import {
   type CategoryKey,
   type Cost,
   type GroupKey,
-  type TransportMode,
   type Trip,
 } from '@jjj/schema'
 import { travelerCount } from './cost.ts'
-import { detailIndex } from './resolve.ts'
+import { categoryOfMode, detailIndex, journeyMode } from './resolve.ts'
 
 /**
  * 预算模型 —— 从结构化 cost 现算，不依赖作者单独维护一张预算表。
@@ -35,16 +34,6 @@ export interface BudgetItem {
 
 /** 玩 / 吃 / 其他三组从零记起 */
 export const emptyGroupTally = (): Record<GroupKey, number> => ({ play: 0, food: 0, other: 0 })
-
-/** 长途的类目 = 第一段的交通方式；短途方式（步行/打车/电车…）归 transit */
-const MODE_CATEGORY: Partial<Record<TransportMode, CategoryKey>> = {
-  flight: 'flight',
-  rail: 'rail',
-  hsr: 'hsr',
-  ferry: 'ferry',
-  drive: 'drive',
-  bus: 'bus',
-}
 
 /**
  * 主币种（D2）：设置里指定的 > frontmatter 的 currency > 出现次数最多的。
@@ -93,8 +82,8 @@ export function buildBudget(trip: Trip, currency?: string) {
   const { firstRefDate } = detailIndex(trip.days)
   for (const [i, j] of trip.journeys.entries()) {
     if (!j.cost) continue
-    const category = MODE_CATEGORY[j.transports[0]?.mode ?? 'flight'] ?? 'transit'
-    push(`journey-${i}`, firstRefDate.get(j.what) ?? trip.dates.start, j.what, category, j.cost)
+    // 长途的类目 = 主交通方式的类目
+    push(`journey-${i}`, firstRefDate.get(j.what) ?? trip.dates.start, j.what, categoryOfMode(journeyMode(j)), j.cost)
   }
 
   // 明细按日期排 —— 前置块的行插回它们发生的那天，而不是拖在表尾

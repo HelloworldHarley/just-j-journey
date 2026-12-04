@@ -13,22 +13,26 @@
  *    地点坐标一改，旧路线自动失效，绝不会出现「线还连着旧位置」。
  * 2. **运行时零 API 调用**是地图的硬约束。所有网络请求只发生在这个离线工具里。
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TRANSPORTS, type Place, type TransportMode, type Trip } from '@jjj/schema'
 import {
   GEOMETRY_FILE,
   PLAN_FILE,
+  ROUTE_PROFILE,
+  filterGeometry,
   formatDiagnostics,
+  formatLatLng,
   missingCoords,
   parse,
   placeQuery,
   planLabel,
   routableLegs,
-  type GeometryDoc,
+  serializeGeometry,
+  setPlaceCoords,
   type GeometryRecord,
 } from '@jjj/tripmd'
-import { TOOL_ROOT, dataDir, isDefaultDataDir, planFile, readTrip, writeDataFile } from '@jjj/datadir'
+import { TOOL_ROOT, dataDir, isDefaultDataDir, planFile, readGeometry, readTrip, writeDataFile } from '@jjj/datadir'
 import { bold, die, dim, green, red, sleep, yellow } from './lib/cli.ts'
 
 const DATA = dataDir()
@@ -50,14 +54,8 @@ function secret(name: string): string | undefined {
   return process.env[name]
 }
 
-// geometry.json 的形状、键的算法、「该算哪些段」与「端点还对不对得上」
-// 全在 `@jjj/tripmd/geometry.ts` —— 浏览器合并、这个工具、data:check 共用一份。
-
-/** 约 1 米，与 tripmd 端点校验同一个容差 */
-const COORD_EPS = 1e-5
-
-const sameCoord = (a: [number, number], b: [number, number]): boolean =>
-  Math.abs(a[0] - b[0]) < COORD_EPS && Math.abs(a[1] - b[1]) < COORD_EPS
+// geometry.json 的形状与写法、键的算法、「该算哪些段」「哪些还能复用」、哪些方式能算路网（ROUTE_PROFILE）
+// 全在 `@jjj/tripmd/geometry.ts` —— 浏览器合并、这个工具、data:check、公开版共用一份。
 
 // ── 入口 ────────────────────────────────────────────────────────
 
@@ -85,14 +83,6 @@ if (!trip) {
 
 // ── 路线 ────────────────────────────────────────────────────────
 
-/** ORS 的 profile。只列 routable 的模式 —— 轨道/公交/轮渡/飞行没有公开线路几何 */
-const ORS_PROFILE: Partial<Record<TransportMode, string>> = {
-  walk: 'foot-walking',
-  drive: 'driving-car',
-  rideshare: 'driving-car',
-  bike: 'cycling-regular',
-}
-
 interface Want {
   mode: TransportMode
   from: [number, number]
@@ -115,7 +105,6 @@ async function routes(trip: Trip): Promise<void> {
   const needs = routableLegs(trip)
   const wanted = new Map<string, Want>()
   for (const n of needs) {
-    if (!ORS_PROFILE[n.mode]) continue // routable 但 ORS 没有对应 profile
     wanted.set(n.key, {
       mode: n.mode,
       from: n.from.coord!,
@@ -125,8 +114,12 @@ async function routes(trip: Trip): Promise<void> {
   }
   const legCount = trip.days.reduce((n, d) => n + d.legs.length, 0)
 
-  const outPath = join(DATA, dir!, GEOMETRY_FILE)
-  const kept = reusable(outPath, wanted)
+  // 复用上一次的成果：还被需要、两端坐标对得上、poly 解得开的才留（与浏览器合并同一份判定）。
+  // 重跑不白烧配额；坐标改过的、写坏了的会自然掉队，下面重算
+  const raw = readGeometry(DATA, dir!)
+  if (raw === null) console.log(yellow('现有 geometry.json 不是合法 JSON，整份重算'))
+  const previous = filterGeometry(trip, raw)?.routes ?? {}
+  const kept = Object.fromEntries(Object.entries(previous).filter(([k]) => wanted.has(k)))
   const todo = [...wanted].filter(([k]) => !kept[k])
 
   console.log(
@@ -150,50 +143,21 @@ async function routes(trip: Trip): Promise<void> {
     console.log(`  ${green('✓')} ${want.label} ${dim(`${TRANSPORTS[want.mode].zh} · ${poly.length}B`)}`)
   }
 
-  const doc: GeometryDoc = {
-    version: 1,
-    // 排序输出：重跑的 diff 只反映真实变化，不反映请求顺序
-    routes: Object.fromEntries(Object.entries(routesOut).sort(([a], [b]) => (a < b ? -1 : 1))),
-  }
-  const n = Object.keys(doc.routes).length
+  const n = Object.keys(routesOut).length
   if (n === 0) {
     console.log(yellow('一条都没算出来，不写文件（保留现状总好过写个空壳）'))
     process.exit(failed > 0 ? 1 : 0)
   }
-  writeDataFile(DATA, join(dir!, GEOMETRY_FILE), JSON.stringify(doc, null, 2) + '\n')
+  writeDataFile(DATA, join(dir!, GEOMETRY_FILE), serializeGeometry({ version: 1, routes: routesOut }))
   console.log(
     `${green('✓')} ${bold(`${dir}/${GEOMETRY_FILE}`)} ${dim(`${n} 条路线`)}` +
       (failed > 0 ? yellow(`  ${failed} 条失败，那几段仍画虚线`) : ''),
   )
 }
 
-/**
- * 复用上一次的成果 —— 只有键还被需要、且两端坐标仍然对得上的记录才留。
- * 重跑不白烧配额；地点坐标改过的那几条会自然掉队，下面重算。
- */
-function reusable(path: string, wanted: Map<string, Want>): Record<string, GeometryRecord> {
-  if (!existsSync(path)) return {}
-  let doc: GeometryDoc
-  try {
-    doc = JSON.parse(readFileSync(path, 'utf8')) as GeometryDoc
-  } catch {
-    console.log(yellow('现有 geometry.json 不是合法 JSON，整份重算'))
-    return {}
-  }
-  if (doc?.version !== 1 || typeof doc.routes !== 'object') return {}
-  const out: Record<string, GeometryRecord> = {}
-  for (const [key, rec] of Object.entries(doc.routes)) {
-    const want = wanted.get(key)
-    if (!want || !rec?.poly) continue
-    if (!sameCoord(rec.from, want.from) || !sameCoord(rec.to, want.to)) continue
-    out[key] = rec
-  }
-  return out
-}
-
 /** 一次 ORS 请求。任何失败都只是「这一段没有真路」，不中断整轮。 */
 async function orsRoute(apiKey: string, want: Want): Promise<string | null> {
-  const profile = ORS_PROFILE[want.mode]!
+  const profile = ROUTE_PROFILE[want.mode]!
   try {
     const res = await fetch(`https://api.openrouteservice.org/v2/directions/${profile}`, {
       method: 'POST',
@@ -405,48 +369,16 @@ function judge(
  *
  * 不能走 `applyPatch` → `serialize`：serialize 不是逐字节忠实的（YAML 字符串会被
  * 重新加引号），对 seattle 那份跑一遍有 95 行无关变动，7 处真实改动会被淹没。
- * 所以这里只在 `trip-places` 块里按名字定位记录、插一行 `coord:`，其余字节不动。
+ * 在哪条记录、哪一行插 `coord:` 由 tripmd 的 `setPlaceCoords` 按解析器的读法定位（附录里的代码示例不会被误改）。
  * 写完立刻重新 parse 验证 —— 解析器是唯一的验证器；不通过就一个字节都不落盘。
  */
 function writeCoords(hits: Hit[]): void {
   const before = readFileSync(mdPath, 'utf8')
-  const lines = before.split('\n')
-
-  const fence = lines.findIndex((l) => l.trim() === '```trip-places')
-  if (fence < 0) die('plan.md 里没有 ```trip-places 块，不知道往哪写')
-  const end = lines.findIndex((l, i) => i > fence && l.trim() === '```')
-  if (end < 0) die('```trip-places 块没有收尾')
-
-  // 从后往前插，前面记录的行号才不会被移动
-  const plan: { at: number; text: string; name: string }[] = []
-  for (const hit of hits) {
-    const start = lines.findIndex(
-      (l, i) => i > fence && i < end && recordName(l) === hit.place.name,
-    )
-    if (start < 0) {
-      console.log(yellow(`⚠ ${hit.place.name}：在 trip-places 里找不到同名记录，跳过`))
-      continue
-    }
-    const stop = lines.findIndex((l, i) => i > start && (i >= end || /^\s*- /.test(l)))
-    const body = lines.slice(start, stop < 0 ? end : stop)
-    if (body.some((l) => /^\s*coord:/.test(l))) {
-      console.log(yellow(`⚠ ${hit.place.name}：已经有 coord 了，跳过`))
-      continue
-    }
-    // 跟在 `en:` 之后，没有 en 就跟在 name 之后 —— 与文件里既有的字段顺序一致
-    const enAt = body.findIndex((l) => /^\s*en:/.test(l))
-    const at = start + (enAt >= 0 ? enAt : 0) + 1
-    const indent = /^(\s*)/.exec(lines[start] ?? '')?.[1] ?? ''
-    plan.push({
-      at,
-      text: `${indent}  coord: ${hit.lat.toFixed(4)}, ${hit.lng.toFixed(4)}`,
-      name: hit.place.name,
-    })
-  }
-
-  if (plan.length === 0) die('没有一条可写')
-  for (const p of [...plan].sort((a, b) => b.at - a.at)) lines.splice(p.at, 0, p.text)
-  const after = lines.join('\n')
+  const wanted = hits.map((h) => ({ name: h.place.name, coord: [Number(h.lng.toFixed(4)), Number(h.lat.toFixed(4))] as [number, number] }))
+  const { md: after, skipped } = setPlaceCoords(before, wanted)
+  for (const s of skipped) console.log(yellow(`⚠ ${s.name}：${s.why}，跳过`))
+  const written = wanted.filter((w) => !skipped.some((s) => s.name === w.name))
+  if (written.length === 0) die('没有一条可写')
 
   // 解析器是唯一的验证器：过不了就不落盘
   const check = parse(after)
@@ -457,22 +389,15 @@ function writeCoords(hits: Hit[]): void {
   }
 
   writeDataFile(DATA, join(dir!, PLAN_FILE), after)
-  console.log(`\n${green('✓')} ${bold(label)} ${dim(`写入 ${plan.length} 个 coord`)}`)
-  for (const p of plan) console.log(dim(`    ${p.name} ${p.text.trim()}`))
+  console.log(`\n${green('✓')} ${bold(label)} ${dim(`写入 ${written.length} 个 coord`)}`)
+  for (const w of written) console.log(dim(`    ${w.name} coord: ${formatLatLng(w.coord)}`))
   console.log(dim(`\n接着算路线：pnpm enrich ${dir}`))
-}
-
-/** `- name: 派克市场` → `派克市场`；不是记录首行就返回 null */
-function recordName(line: string): string | null {
-  const m = /^\s*-\s+name:\s*(.+?)\s*$/.exec(line)
-  if (!m) return null
-  return m[1]!.replace(/^["'](.*)["']$/, '$1')
 }
 
 // ── 派活 ────────────────────────────────────────────────────────
 //
-// 放在文件末尾是必须的，不是风格：顶层 await 会在下方那些 `const`（COARSE、
-// ORS_PROFILE）初始化之前就跑完，写在上面必然撞 TDZ。
+// 放在文件末尾是必须的，不是风格：顶层 await 会在上方那些 `const`（COARSE）
+// 初始化之前就跑完，写在前面必然撞 TDZ。
 
 if (flags.has('--geocode')) {
   await geocode(trip, flags.has('--apply'))

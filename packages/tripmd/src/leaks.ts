@@ -66,6 +66,7 @@ const MACHINE_FIELDS: ReadonlySet<string> = new Set([
   'arrTime',
   'timeRaw',
   'timeKind',
+  'period',
   'mode',
   'category',
   'flags',

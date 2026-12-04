@@ -209,24 +209,22 @@ export type TransportMode = (typeof TRANSPORT_MODES)[number]
 export interface TransportDef {
   zh: string
   icon: string
-  /** 能否用 OSRM 算出真实路网轨迹。false → 地图上画虚线弧 */
-  routable: boolean
   gmaps: 'walking' | 'driving' | 'transit' | 'bicycling'
   apple: 'w' | 'd' | 'r'
 }
 
 export const TRANSPORTS: Record<TransportMode, TransportDef> = {
-  walk: { zh: '步行', icon: 'Footprints', routable: true, gmaps: 'walking', apple: 'w' },
-  drive: { zh: '自驾', icon: 'Car', routable: true, gmaps: 'driving', apple: 'd' },
-  rideshare: { zh: '打车', icon: 'CarTaxiFront', routable: true, gmaps: 'driving', apple: 'd' },
-  rail: { zh: '轨道', icon: 'TrainFront', routable: false, gmaps: 'transit', apple: 'r' },
-  hsr: { zh: '高铁', icon: 'TrainFrontTunnel', routable: false, gmaps: 'transit', apple: 'r' },
-  bus: { zh: '公交', icon: 'Bus', routable: false, gmaps: 'transit', apple: 'r' },
-  monorail: { zh: '单轨', icon: 'TramFront', routable: false, gmaps: 'transit', apple: 'r' },
-  streetcar: { zh: '电车', icon: 'TramFront', routable: false, gmaps: 'transit', apple: 'r' },
-  ferry: { zh: '轮渡', icon: 'Ship', routable: false, gmaps: 'transit', apple: 'r' },
-  flight: { zh: '飞行', icon: 'Plane', routable: false, gmaps: 'transit', apple: 'r' },
-  bike: { zh: '骑行', icon: 'Bike', routable: true, gmaps: 'bicycling', apple: 'w' },
+  walk: { zh: '步行', icon: 'Footprints', gmaps: 'walking', apple: 'w' },
+  drive: { zh: '自驾', icon: 'Car', gmaps: 'driving', apple: 'd' },
+  rideshare: { zh: '打车', icon: 'CarTaxiFront', gmaps: 'driving', apple: 'd' },
+  rail: { zh: '轨道', icon: 'TrainFront', gmaps: 'transit', apple: 'r' },
+  hsr: { zh: '高铁', icon: 'TrainFrontTunnel', gmaps: 'transit', apple: 'r' },
+  bus: { zh: '公交', icon: 'Bus', gmaps: 'transit', apple: 'r' },
+  monorail: { zh: '单轨', icon: 'TramFront', gmaps: 'transit', apple: 'r' },
+  streetcar: { zh: '电车', icon: 'TramFront', gmaps: 'transit', apple: 'r' },
+  ferry: { zh: '轮渡', icon: 'Ship', gmaps: 'transit', apple: 'r' },
+  flight: { zh: '飞行', icon: 'Plane', gmaps: 'transit', apple: 'r' },
+  bike: { zh: '骑行', icon: 'Bike', gmaps: 'bicycling', apple: 'w' },
 }
 
 

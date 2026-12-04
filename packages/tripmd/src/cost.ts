@@ -225,12 +225,3 @@ export function roundMoneyText(raw: string): string {
   }
   return out + raw.slice(last)
 }
-
-/** 正文按「首段 / 其余」切分。首段 = 第一个空行之前。 */
-export function splitBody(body: string): { summary: string; detail: string } {
-  const trimmed = body.trim()
-  if (!trimmed) return { summary: '', detail: '' }
-  const idx = trimmed.search(/\n\s*\n/)
-  if (idx < 0) return { summary: trimmed, detail: '' }
-  return { summary: trimmed.slice(0, idx).trim(), detail: trimmed.slice(idx).trim() }
-}

@@ -1,5 +1,5 @@
 import type { Reservation } from '@jjj/schema'
-import { addDays, daysBetween, mondayIndex } from '@jjj/tripmd'
+import { MIN_PER_DAY, addDays, daysBetween, mondayIndex } from '@jjj/tripmd'
 import { packLanes } from './lanes.ts'
 
 /**
@@ -31,15 +31,14 @@ export interface TimedSpan {
   endFrac: number
 }
 
-const DAY_MIN = 1440
 
 /** 住和租车走**同一个**函数 —— 它们本来就是同一种东西（ReservationBase）。 */
 export function reservationToTimed(r: Reservation): TimedSpan {
   return {
     startDate: r.from.date,
-    startFrac: r.from.minute / DAY_MIN,
+    startFrac: r.from.minute / MIN_PER_DAY,
     endDate: r.to.date,
-    endFrac: r.to.minute / DAY_MIN,
+    endFrac: r.to.minute / MIN_PER_DAY,
   }
 }
 
@@ -158,7 +157,7 @@ export function assignLanes(items: TimedSpan[]): number[] {
 /** 排序/比较用的绝对坐标，基准随便取一个固定日期即可 */
 const EPOCH = '2000-01-01'
 function keyOf(date: string, frac: number): number {
-  return daysBetween(EPOCH, date) + frac
+  return posOf(EPOCH, date, frac)
 }
 
 /**

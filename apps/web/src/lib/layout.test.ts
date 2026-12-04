@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Day, Leg, TripEvent } from '@jjj/schema'
-import { buildTimeline, daySpan, isConflict } from './layout.ts'
+import { buildTimeline, isConflict } from './layout.ts'
 import { makeDay, makeEvent, makeLeg } from '@jjj/tripmd/test-support'
 
 const ev = (id: string, startMin: number, endMin: number, timeKind: TripEvent['timeKind'] = 'exact'): TripEvent =>
@@ -25,7 +25,7 @@ describe('buildTimeline', () => {
 
   it('开场段不算余量 —— 前面没有事件的结束时刻可减', () => {
     const rows = buildTimeline(day([ev('a', 600, 660)], [leg(null, 20)]))
-    expect(rows[0]).toMatchObject({ kind: 'leg', opening: true, slackMin: null, gapMin: 0 })
+    expect(rows[0]).toMatchObject({ kind: 'leg', opening: true, slackMin: null, gapMin: null })
   })
 
   it('有通勤段走 leg 行并算余量：空档 60 − 路上 45 = 15', () => {
@@ -56,6 +56,16 @@ describe('buildTimeline', () => {
     expect(long[1]).toMatchObject({ kind: 'idle', labelled: true, minutes: 180 })
   })
 
+  it('有路程时余量用原始差值：重叠 30 分钟、路上 20 分钟 → 差 50 分（曾钳成 0 只报差 20）', () => {
+    const rows = buildTimeline(day([ev('a', 600, 720), ev('b', 690, 780)], [leg('a', 20)]))
+    expect(rows[1]).toMatchObject({ kind: 'leg', gapMin: -30, slackMin: -50 })
+  })
+
+  it('全天事件后面那段路不算余量', () => {
+    const rows = buildTimeline(day([ev('a', 0, 1440, 'allday'), ev('b', 540, 600)], [leg('a', 20)]))
+    expect(rows[1]).toMatchObject({ kind: 'leg', slackMin: null, gapMin: null })
+  })
+
   it('真实重叠记 overlapMin，不钳成 0 一了百了', () => {
     const rows = buildTimeline(day([ev('a', 600, 720), ev('b', 660, 780)]))
     expect(rows[1]).toMatchObject({ kind: 'idle', overlapMin: 60, minutes: 0 })
@@ -68,22 +78,5 @@ describe('isConflict', () => {
     expect(isConflict(0)).toBe(false)
     expect(isConflict(15)).toBe(false)
     expect(isConflict(null)).toBe(false)
-  })
-})
-
-describe('daySpan', () => {
-  it('取有时刻事件的最早开始与最晚结束', () => {
-    expect(daySpan(day([ev('a', 600, 660), ev('b', 720, 1300)]))).toEqual({ from: 600, to: 1300 })
-  })
-
-  it('全天事件不算 —— 否则轴被 00:00–24:00 撑开', () => {
-    expect(daySpan(day([ev('a', 0, 1440, 'allday'), ev('b', 720, 780)]))).toEqual({
-      from: 720,
-      to: 780,
-    })
-  })
-
-  it('只有全天事件时返回 null', () => {
-    expect(daySpan(day([ev('a', 0, 1440, 'allday')]))).toBeNull()
   })
 })

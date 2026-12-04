@@ -1,7 +1,8 @@
 import type { Place, Trip } from '@jjj/schema'
 import { DiagnosticBag } from './diagnostics.ts'
 import type { DayFlow } from './days.ts'
-import { legsOf } from './resolve.ts'
+import { eventGap, isAllDay, isPoint } from './event.ts'
+import { legsOf, opensAtStay } from './resolve.ts'
 import { formatLatLng, placeKey } from './values.ts'
 
 /**
@@ -12,56 +13,48 @@ import { formatLatLng, placeKey } from './values.ts'
  * 出了错整天崩盘的东西。规则集中在这里，单独可测、单独可扩。
  */
 
-/** 时间倒退 / 时段重叠 / 通勤余量 —— 排行程最容易犯、最难自己看出来的错。 */
+/**
+ * 时间倒退 / 时段重叠 / 通勤余量 —— 排行程最容易犯、最难自己看出来的错。
+ * 空档、余量、重叠怎么算只在 `eventGap` 一处（列表的冲突徽标用同一份）；这里只决定报哪一条：
+ * 有路程分钟数就报余量（报得更准），没有就报重叠。
+ */
 export function lintDayFlow(bag: DiagnosticBag, flows: DayFlow[]): void {
   for (const flow of flows) {
     const { events, legs, toNext } = flow
-
-    // 有 to_next 的相邻事件由下面的余量检查覆盖（报得更准），这里只管没有通勤段的那些：
-    // 否则「10:00–12:00」后面跟「11:00–13:00」这种手滑，全链路没有任何地方会吭声。
+    const { after } = legsOf({ legs })
     for (let i = 1; i < events.length; i++) {
-      const prev = events[i - 1]
-      const cur = events[i]
-      if (!prev || !cur) continue
-      if (cur.timeKind === 'allday' || prev.timeKind === 'allday') continue
+      const prev = events[i - 1]!
+      const cur = events[i]!
+      if (isAllDay(prev) || isAllDay(cur)) continue
       if (cur.startMin < prev.startMin) {
         bag.warn(
           flow.line,
           `Day ${flow.index}：「${cur.title}」(${cur.timeRaw}) 早于上一个事件「${prev.title}」(${prev.timeRaw})`,
           '事件应按时间先后书写；确实跨午夜的话忽略此条',
         )
-      } else if (
-        !toNext.has(i - 1) &&
-        cur.timeKind !== 'period' &&
-        prev.timeKind !== 'period' &&
-        cur.startMin < prev.endMin
-      ) {
+        continue
+      }
+      const leg = after.get(prev.id)
+      const gap = eventGap(prev, cur, leg?.durationMin)
+      if (!gap) continue
+      if (gap.slackMin !== null) {
+        // 余量检查：两个事件之间的空档，装不装得下中间那段路？
+        // 这正是原始 MD 逼着人在脑子里算的东西 —— 算错了整天崩盘，而且自己极难看出来
+        if (gap.slackMin < 0) {
+          bag.warn(
+            toNext.get(i - 1) ?? flow.line,
+            `Day ${flow.index} 时间冲突：「${prev.title}」${isPoint(prev) ? '' : '结束'}` +
+              `到「${cur.title}」开始只有 ${gap.gapMin} 分钟，但这段路要 ${leg!.durationMin} 分钟`,
+            `差 ${-gap.slackMin} 分钟。把前一个事件提早结束，或把后一个推后`,
+          )
+        }
+      } else if (gap.overlapMin !== null) {
+        // 「10:00–12:00」后面跟「11:00–13:00」这种手滑：没有路程分钟数，余量轮不到，这里要吭声
         bag.warn(
           flow.line,
           `Day ${flow.index} 时段重叠：「${prev.title}」(${prev.timeRaw}) 还没结束，` +
             `「${cur.title}」(${cur.timeRaw}) 就开始了`,
-          `重叠 ${prev.endMin - cur.startMin} 分钟。改掉其中一个时段，或补上 to_next 说明这段路怎么走`,
-        )
-      }
-    }
-
-    // 余量检查：两个事件之间的空档，装不装得下中间那段路？
-    // 这正是原始 MD 逼着人在脑子里算的东西 —— 算错了整天崩盘，而且自己极难看出来。
-    // 开场段（住处 → 第一站）没有「上一个事件的结束时刻」可减，余量无从算起，只看事件出发的那些
-    const { after } = legsOf({ legs })
-    for (const [fromIdx, from] of events.entries()) {
-      const leg = after.get(from.id)
-      const to = events[fromIdx + 1]
-      if (!leg || leg.durationMin === null || !to) continue
-      if (from.timeKind === 'period' || to.timeKind === 'period') continue
-      const slack = to.startMin - from.endMin - leg.durationMin
-      if (slack < 0) {
-        bag.warn(
-          toNext.get(fromIdx) ?? flow.line,
-          `Day ${flow.index} 时间冲突：「${from.title}」${from.timeKind === 'point' ? '' : '结束'}` +
-            `到「${to.title}」开始只有 ${to.startMin - from.endMin} 分钟，` +
-            `但这段路要 ${leg.durationMin} 分钟`,
-          `差 ${-slack} 分钟。把前一个事件提早结束，或把后一个推后`,
+          `重叠 ${gap.overlapMin} 分钟。改掉其中一个时段，或补上 to_next 说明这段路怎么走`,
         )
       }
     }
@@ -82,7 +75,7 @@ export function lintDayOpening(bag: DiagnosticBag, flows: DayFlow[]): void {
     const { stay, declared } = flow.opening
     const first = flow.events[0]
     if (declared || !stay || !first) continue
-    if (stay.placeId && stay.placeId === first.placeId) continue
+    if (opensAtStay(stay, first)) continue
     bag.warn(
       flow.line,
       `Day ${flow.index} 在「${stay.what}」醒来，第一个事件却是「${first.title}」—— 中间这段路没有交代`,

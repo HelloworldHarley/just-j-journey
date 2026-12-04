@@ -33,7 +33,7 @@ import {
 import { readCost } from './cost.ts'
 import type { Fence } from './sections.ts'
 import { CATEGORY, CONSTRAINT_KIND, TRANSPORT_END, TRANSPORT_MODE } from './vocab.ts'
-import { DEFAULT_MINUTE, allocPlaceId, placeKey } from './values.ts'
+import { DEFAULT_MINUTE, allocPlaceId, compareMoment, placeKey } from './values.ts'
 
 /**
  * 前置块的语义解析 —— 地点表 / 硬约束 / 长途 / 住宿 / 长租。
@@ -386,7 +386,7 @@ export function readFrontBlocks(
   ): ReservationBase | null => {
     if (!v.what || !v.from || !v.to) return null
     const { from, to } = v
-    if (to.date < from.date || (to.date === from.date && to.minute <= from.minute)) {
+    if (compareMoment(to, from) <= 0) {
       bag.error(at.lineOf('to'), `${where}的结束时刻不晚于开始时刻`)
       return null
     }
@@ -457,8 +457,7 @@ export function readFrontBlocks(
   })
 
   // 两个块都按开始时刻排 —— 日历的区间带、列表的「住/行」视图都按时间顺序读
-  const byStart = (a: ReservationBase, b: ReservationBase): number =>
-    a.from.date.localeCompare(b.from.date) || a.from.minute - b.from.minute
+  const byStart = (a: ReservationBase, b: ReservationBase): number => compareMoment(a.from, b.from)
   stays.sort(byStart)
   rentals.sort(byStart)
 

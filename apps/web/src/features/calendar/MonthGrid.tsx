@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { TRANSPORTS, type Day, type Rental, type Stay, type TransportMode, type Trip } from '@jjj/schema'
-import { buildBudget, dayComposition, resolveDetails } from '@jjj/tripmd'
+import { WEEKDAY_ZH, buildBudget, dayComposition, journeyMode, resolveDetails, ticketOf, todoCount } from '@jjj/tripmd'
 import {
   MONTH_CELL,
   assignLanes,
@@ -26,8 +26,6 @@ import { iconFor } from '../../lib/icons.tsx'
  * 一整格实心会说「你那天整天都有房」，而换酒店那天其实是上午退、晚上入。
  */
 
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
-
 export function MonthGrid({
   trip,
   todayDate,
@@ -52,8 +50,8 @@ export function MonthGrid({
     const transferByDate = new Map(
       trip.days.flatMap((d) => {
         for (const e of d.events) {
-          const first = journeyOf.get(e.id)?.transports[0]
-          if (first) return [[d.date, { title: e.title, mode: first.mode }] as const]
+          const journey = journeyOf.get(e.id)
+          if (journey && Array.isArray(ticketOf(e, journey))) return [[d.date, { title: e.title, mode: journeyMode(journey) }] as const]
         }
         return []
       }),
@@ -87,7 +85,7 @@ export function MonthGrid({
   return (
     <div className="mx-auto max-w-3xl px-4 pb-24 pt-4">
       <div className="grid grid-cols-7 border-b border-[var(--hairline)] pb-1.5">
-        {WEEKDAYS.map((w) => (
+        {WEEKDAY_ZH.map((w) => (
           <div key={w} className="text-center text-[11px] text-graphite">
             {w}
           </div>
@@ -198,8 +196,8 @@ function Cell({
   const total = comp ? comp.play + comp.food + comp.other : 0
   // 全局唯一表示「你得做点什么」的数字，和首页卡片上那个是同一个口径
   // 待订数是作者的待办；公开版的数据里没有 needs-booking（sanitize 去掉了），自然是 0
-  const todo = day?.events.filter((e) => e.flags.includes('needs-booking')).length ?? 0
-  const TransferIcon = iconFor(TRANSPORTS[transfer?.mode ?? 'flight'].icon)
+  const todo = day ? todoCount(day.events) : 0
+  const TransferIcon = transfer ? iconFor(TRANSPORTS[transfer.mode].icon) : null
 
   return (
     <button
@@ -245,7 +243,7 @@ function Cell({
           className="tint-move mt-1 flex items-center gap-1 text-[10.5px]"
           style={{ height: MONTH_CELL.TRANSFER_H }}
         >
-          {transfer && (
+          {transfer && TransferIcon && (
             <>
               <TransferIcon size={12} aria-hidden />
               <span className="hidden truncate text-graphite sm:inline">{transfer.title}</span>

@@ -19,10 +19,10 @@ import {
   type RecordSpec,
   type Values,
 } from './read.ts'
-import { splitBody } from './cost.ts'
 import { costOf, type ParseCtx, type PlaceResolver } from './blocks.ts'
-import type { RawDay } from './sections.ts'
-import { stayOfMorning } from './resolve.ts'
+import { splitBody, type RawDay } from './sections.ts'
+import { bookingConflict } from './event.ts'
+import { opensAtStay, stayOfMorning } from './resolve.ts'
 import { addDays, daysBetween, derivedEventIds, isIsoDate, stableId, weekdayOf } from './values.ts'
 import { BOOKING_STATUS, CATEGORY, FLAG, TRANSPORT_MODE } from './vocab.ts'
 
@@ -209,6 +209,14 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
         const bv = readRecord(bag, b.at, b.rec, BOOKING, `${where}的预订`)
         booking = { status: bv.status ?? 'required', deadline: bv.deadline, note: bv.note }
       }
+      const flags = [...new Set(v.flags ?? [])]
+      if (bookingConflict({ flags, booking })) {
+        bag.warn(
+          at.lineOf('flags'),
+          `${where}标了 needs-booking，预订块却写着「${booking!.status === 'booked' ? '已预订' : '无需预订'}」`,
+          '以预订块为准；删掉 flags 里的 needs-booking',
+        )
+      }
 
       // 明细的灌入（长途时间轴）在天排序之后做 —— 「首次引用」按日期序判定
       let detailRef: string | undefined
@@ -242,9 +250,10 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
         startMin: v.time.startMin,
         endMin: v.time.endMin,
         timeKind: v.time.kind,
+        period: v.time.period,
         timeRaw: v.time.raw,
         placeId: pid,
-        flags: [...new Set(v.flags ?? [])],
+        flags,
         cost: costOf(ctx, v.cost, at, where),
         booking,
         detailRef,
@@ -276,7 +285,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
           `Day ${rd.index} 写了 \`from_stay\`，但当天早上没有住宿区间覆盖`,
           '落地当天本来就不从住处出发；否则检查 `trip-stays` 的 from/to 是否漏了这一晚',
         )
-      } else if (stay.placeId && stay.placeId === first.placeId) {
+      } else if (opensAtStay(stay, first)) {
         bag.error(
           line,
           `Day ${rd.index} 的第一个事件「${first.title}」就在住处「${stay.what}」`,

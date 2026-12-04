@@ -9,6 +9,7 @@ import {
   isFixtureId,
   publicNotices,
   publicPlan,
+  serializeGeometry,
   spaceAssets,
   type ManifestEntry,
 } from '@jjj/tripmd'
@@ -66,7 +67,7 @@ export function stagePublic(src: string, stage: string): StageResult {
     if (plan.problem) throw new Error(plan.problem)
     const { md, geometry } = plan
     writeDataFile(stage, join(id, PLAN_FILE), md)
-    if (geometry) writeDataFile(stage, join(id, GEOMETRY_FILE), JSON.stringify(geometry))
+    if (geometry) writeDataFile(stage, join(id, GEOMETRY_FILE), serializeGeometry(geometry))
     const total = raw ? Object.keys((raw as { routes?: object }).routes ?? {}).length : 0
     staged.push({ id, notices: publicNotices(id, plan), routes: { kept: geometry ? Object.keys(geometry.routes).length : 0, total } })
     entries.push({ id, visibility: 'public' })

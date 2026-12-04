@@ -1,3 +1,5 @@
+import { daysBetween } from '@jjj/tripmd'
+
 /** 目的地当地的「今天」。用行程时区而非浏览器时区 —— 人在西雅图时看的是西雅图的今天。 */
 export function todayIso(timeZone: string): string {
   try {
@@ -12,10 +14,9 @@ export function todayIso(timeZone: string): string {
   }
 }
 
+/** 距目的地当地的今天还有几天（负数 = 已经过去） */
 export function daysUntil(iso: string, timeZone: string): number {
-  const from = Date.parse(`${todayIso(timeZone)}T00:00:00Z`)
-  const to = Date.parse(`${iso}T00:00:00Z`)
-  return Math.round((to - from) / 86_400_000)
+  return daysBetween(todayIso(timeZone), iso)
 }
 
 /** 目的地当地此刻的分钟数。取不到时区就返回 null，周视图不画那条红线。 */

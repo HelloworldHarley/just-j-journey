@@ -238,7 +238,6 @@ to_next: {mode: walk, minutes: 8}
 time: evening
 category: food
 place: 驹形泥鳅锅
-flags: [needs-booking]
 booking: {status: booked, note: 已订 19:00 两位，报手机尾号即可}
 ```
 

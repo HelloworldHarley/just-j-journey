@@ -81,18 +81,37 @@ export function parseClock(raw: string): number | null {
   return h * 60 + mi
 }
 
+/** 一天的分钟数。跨午夜的时刻写成 > 它的分钟数（`25:00` = 1500），由 `splitMinute` 拆回「第几天 + 几点」 */
+export const MIN_PER_DAY = 1440
+
+/** 1500 → 次日 01:00；-30 → 前一天 23:30。日历导出、交通日期推算、钟点显示共用这一种拆法 */
+export function splitMinute(min: number): { dayOffset: number; minute: number } {
+  return { dayOffset: Math.floor(min / MIN_PER_DAY), minute: ((min % MIN_PER_DAY) + MIN_PER_DAY) % MIN_PER_DAY }
+}
+
 /** 分钟数 → "HH:MM"。跨午夜的 1500 会渲染成 "01:00"（次日）。 */
 export function formatMinutes(min: number): string {
-  const m = ((min % 1440) + 1440) % 1440
-  const h = Math.floor(m / 60)
-  const mm = m % 60
-  return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+  const { minute } = splitMinute(min)
+  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
+}
+
+/** 一个时刻：日期 + 当天第几分钟（住宿、租车的起止，硬约束） */
+export interface Moment {
+  date: string
+  minute: number
+}
+
+/** 先比日期再比分钟 —— 排序与「结束不早于开始」都用它 */
+export function compareMoment(a: Moment, b: Moment): number {
+  return a.date.localeCompare(b.date) || a.minute - b.minute
 }
 
 export interface TimeSpec {
   startMin: number
   endMin: number
   kind: TimeKind
+  /** 时段事件的时段（上午 / 下午……）：解析时认出来就记下，显示时不再拿原文重新认 */
+  period?: PeriodKey
 }
 
 export type TimeParse =
@@ -110,13 +129,13 @@ export function parseTimeSpec(rawInput: string): TimeParse {
   }
 
   if (ALLDAY.test(raw)) {
-    return { ok: true, value: { startMin: 0, endMin: 1440, kind: 'allday' } }
+    return { ok: true, value: { startMin: 0, endMin: MIN_PER_DAY, kind: 'allday' } }
   }
 
   const period = resolvePeriod(raw)
   if (period) {
-    const [s, e] = PERIOD_WINDOWS[period as PeriodKey]
-    return { ok: true, value: { startMin: s, endMin: e, kind: 'period' } }
+    const [s, e] = PERIOD_WINDOWS[period]
+    return { ok: true, value: { startMin: s, endMin: e, kind: 'period', period } }
   }
 
   const parts = raw.split(RANGE_SEP).filter(Boolean)
@@ -131,7 +150,7 @@ export function parseTimeSpec(rawInput: string): TimeParse {
     }
     if (a === b) return { ok: true, value: { startMin: a, endMin: a, kind: 'point' } }
     // 终点早于起点 → 视为跨午夜，而不是报错。夜游行程真会这么写。
-    const end = b > a ? b : b + 1440
+    const end = b > a ? b : b + MIN_PER_DAY
     return { ok: true, value: { startMin: a, endMin: end, kind: 'exact' } }
   }
 
@@ -185,6 +204,14 @@ export function formatDurationCompact(min: number): string {
   const m = min % 60
   if (h === 0) return `${m}m`
   return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, '0')}m`
+}
+
+/** 分钟 → 中文时长「2 小时 50 分」。正文、通勤条、日历导出都用它，比 "2h50m" 好读 */
+export function formatDurationZh(min: number): string {
+  if (min < 60) return `${min} 分`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return m === 0 ? `${h} 小时` : `${h} 小时 ${m} 分`
 }
 
 // ── 坐标 ────────────────────────────────────────────────────────
@@ -258,7 +285,8 @@ export function formatLatLng(coord: readonly [number, number], sep = ', '): stri
 
 // ── 日期 ────────────────────────────────────────────────────────
 
-const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const
+/** 星期的中文，周一起 —— 列表的「周三」与月历表头的「三」同一张表 */
+export const WEEKDAY_ZH = ['一', '二', '三', '四', '五', '六', '日'] as const
 
 /** 真实存在的 YYYY-MM-DD：`2026-02-30` 不算（Date 会把它滚成 3 月 2 日，按日期查找全部落空） */
 export function isIsoDate(s: string): boolean {
@@ -268,8 +296,7 @@ export function isIsoDate(s: string): boolean {
 }
 
 export function weekdayOf(iso: string): string {
-  const d = new Date(`${iso}T00:00:00Z`)
-  return WEEKDAYS[d.getUTCDay()] ?? ''
+  return `周${WEEKDAY_ZH[mondayIndex(iso)]}`
 }
 
 /**
@@ -288,9 +315,11 @@ export function addDays(iso: string, n: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+const MS_PER_DAY = 86_400_000
+
 export function daysBetween(a: string, b: string): number {
   const ms = Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)
-  return Math.round(ms / 86_400_000)
+  return Math.round(ms / MS_PER_DAY)
 }
 
 /**

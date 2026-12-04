@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Day, Leg, Place, Trip } from '@jjj/schema'
 import { makeDay, makeLeg, makePlace, makeTrip } from './support/index.ts'
-import { decodePolyline, mergeGeometry, routableLegs, routeKey } from '../src/geometry.ts'
+import { ROUTE_PROFILE, decodePolyline, filterGeometry, mergeGeometry, routableLegs, routeKey, serializeGeometry } from '../src/geometry.ts'
+import { TRANSPORT_MODES } from '@jjj/schema'
 
 /** Google 官方文档的样例：(38.5,-120.2) (40.7,-120.95) (43.252,-126.453) */
 const SAMPLE = '_p~iF~ps|U_ulLnnqC_mqNvxq`@'
@@ -143,5 +144,46 @@ describe('mergeGeometry', () => {
   it('needed 是分母：轨道段不进，即使文档里有它的记录', () => {
     const t = trip([day([leg('a', 'b'), leg('a', 'b', 'rail')])], places)
     expect(mergeGeometry(t, good)).toMatchObject({ needed: 1, used: 1 })
+  })
+})
+
+describe('坏记录只丢弃，绝不抛（派生缓存不能让行程加载失败）', () => {
+  const places = [place('a', A), place('b', B)]
+  const key = routeKey('drive', 'a', 'b')
+
+  it('poly 不是字符串、端点不是两个数：算解不开，不抛（曾因 charCodeAt 让行程页崩溃）', () => {
+    for (const rec of [
+      { poly: ['x', 'y'], from: A, to: B },
+      { poly: { length: 3 }, from: A, to: B },
+      { poly: 42, from: A, to: B },
+      { poly: GEOM, from: 'a', to: B },
+      { poly: GEOM, from: [1], to: B },
+      { poly: GEOM, to: B },
+      'nope',
+    ]) {
+      const t = trip([day([leg('a', 'b')])], places)
+      expect(mergeGeometry(t, doc({ [key]: rec as never })), JSON.stringify(rec)).toMatchObject({ used: 0, broken: 1 })
+      expect(filterGeometry(t, doc({ [key]: rec as never }))).toBeNull()
+    }
+  })
+})
+
+describe('serializeGeometry', () => {
+  it('按键排序、两格缩进、末尾换行 —— 重跑的 diff 只反映真实变化', () => {
+    const out = serializeGeometry({ version: 1, routes: { 'walk|b|c': { poly: GEOM, from: A, to: B }, 'drive|a|b': { poly: GEOM, from: A, to: B } } })
+    expect(Object.keys(JSON.parse(out).routes)).toEqual(['drive|a|b', 'walk|b|c'])
+    expect(out.endsWith('}\n')).toBe(true)
+    expect(out).toContain('\n  "routes"')
+  })
+})
+
+describe('能算路网的交通方式只有一张表', () => {
+  it('表里的方式进 routableLegs，表外的不进', () => {
+    const places = [place('a', A), place('b', B)]
+    for (const mode of TRANSPORT_MODES) {
+      const n = routableLegs(trip([day([leg('a', 'b', mode)])], places)).length
+      expect(n, mode).toBe(mode in ROUTE_PROFILE ? 1 : 0)
+    }
+    expect(Object.keys(ROUTE_PROFILE).sort()).toEqual(['bike', 'drive', 'rideshare', 'walk'])
   })
 })

@@ -70,6 +70,34 @@ describe('toIcs 结构', () => {
 })
 
 describe('toIcs 内容', () => {
+  const tiny = (...events: string[]): string =>
+    `---\nid: t\ntitle: T\ndestination: X\ntimezone: UTC\nstart: 2026-10-01\nend: 2026-10-01\n---\n## Day 1 · 2026-10-01\n` +
+    events.map((e) => `### ${e.split('|')[0]}\n\`\`\`trip-event\n${e.split('|').slice(1).join('\n')}\n\`\`\`\n`).join('')
+  const vevents = (md: string): string[] =>
+    toIcs(parse(md).trip!, { now: NOW }).replace(/\r\n /g, '').split('BEGIN:VEVENT').slice(1)
+
+  it('提醒跟着预订状态走：预订块写了需预订就提醒，标了待订但已订的不提醒', () => {
+    const [required, booked] = vevents(tiny(
+      '需预订|time: "09:00"|category: food|booking: {status: required}',
+      '已订|time: "10:00"|category: food|flags: [needs-booking]|booking: {status: booked}',
+    ))
+    expect(required).toContain('BEGIN:VALARM')
+    expect(required).toContain('DESCRIPTION:待订')
+    expect(booked).not.toContain('BEGIN:VALARM')
+    expect(booked).not.toContain('待订')
+  })
+
+  it('标记的字取 schema 的中文名；时段写「下午」不写原文；路程时长用中文说法', () => {
+    const [a] = vevents(tiny(
+      'A|time: ＰＭ|category: sight|flags: [tentative, optional]|to_next: {mode: walk, minutes: 90}',
+      'B|time: "20:00"|category: sight',
+    ))
+    expect(a).toContain('待定 · 可砍')
+    expect(a).toContain('时间未定（下午）')
+    expect(a).toContain('步行 1 小时 30 分')
+  })
+
+
   it('费用行与卡片同一取整：金额取到个位，别的小数不动', () => {
     const md = edit(load('_example'), 'cost: 约 ¥3000/人', 'cost: 门票 ¥1200.50 × 2（约 1.5 小时）')
     const unfolded = toIcs(parse(md).trip!, { now: NOW }).replace(/\r\n /g, '')

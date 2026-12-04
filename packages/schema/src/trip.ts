@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { CATEGORY_KEYS, CONSTRAINT_KINDS, FLAG_KEYS, TRANSPORT_MODES } from './categories.ts'
-import { TIME_KINDS } from './time.ts'
+import { PERIOD_KEYS, TIME_KINDS } from './time.ts'
 
 /**
  * 运行时行程 schema。
@@ -189,6 +189,8 @@ export const EventSchema = z.object({
   /** 跨午夜允许 > 1440 */
   endMin: z.number().int().min(0),
   timeKind: z.enum(TIME_KINDS),
+  /** 时段事件（timeKind = period）的时段；其余为空 */
+  period: z.enum(PERIOD_KEYS).optional(),
   /** 原始 time 字段，原样保留供导出 */
   timeRaw: z.string(),
   placeId: z.string().nullable(),

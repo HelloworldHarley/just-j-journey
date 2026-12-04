@@ -279,6 +279,7 @@ const EVENT: Policy<TripEvent, EventCtx> = {
   startMin: 'keep',
   endMin: 'keep',
   timeKind: 'keep',
+  period: 'keep',
   timeRaw: 'keep',
   placeId: 'keep',
   flags: (f) => f.filter((x) => x !== 'needs-booking'),

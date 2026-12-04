@@ -1,4 +1,5 @@
-import type { Day, Journey, Leg, Place, Rental, Stay, Trip } from '@jjj/schema'
+import type { CategoryKey, Day, Journey, Leg, Place, Rental, Stay, Transport, TransportMode, Trip, TripEvent } from '@jjj/schema'
+import { daysBetween } from './values.ts'
 
 /**
  * 这一天你在哪儿醒来 —— 覆盖当天清晨的那条住宿区间。
@@ -16,6 +17,19 @@ import type { Day, Journey, Leg, Place, Rental, Stay, Trip } from '@jjj/schema'
  */
 export function stayOfMorning(stays: readonly Stay[], date: string): Stay | null {
   return stays.find((s) => s.from.date < date && date <= s.to.date) ?? null
+}
+
+/**
+ * 当天第一站就是昨晚的住处 —— 那就不需要开场通勤。解析器（写了 from_stay 是错）与提醒（没写 from_stay 要报）
+ * 用同一个判断。按地点 id 比：两个不同地点恰好坐标重合，在行程里仍是两处，照样要交代怎么过去
+ */
+export function opensAtStay(stay: Pick<Stay, 'placeId'>, first: Pick<TripEvent, 'placeId'>): boolean {
+  return stay.placeId !== null && stay.placeId === first.placeId
+}
+
+/** 住几晚、租几天：按日历日数，同一天进出也算 1 —— 卡片上「共 N 晚」「共 N 天」 */
+export function nightsOf(r: Pick<Stay | Rental, 'from' | 'to'>): number {
+  return Math.max(1, daysBetween(r.from.date, r.to.date))
 }
 
 /**
@@ -159,3 +173,36 @@ export function resolveDetails(trip: Pick<Trip, 'days' | 'journeys' | 'stays' | 
     }))
   return { journeyOf: byEvent(trip.journeys), stayOf: byEvent(trip.stays), rentalOf: byEvent(trip.rentals), dup }
 }
+
+/** 长途的主交通方式 = 第一段；一条交通记录都还没写时按航班算（长途块最常见的就是机票） */
+export function journeyMode(j: Pick<Journey, 'transports'>): TransportMode {
+  return j.transports[0]?.mode ?? 'flight'
+}
+
+/** 交通方式归哪个类目：长途方式各有类目，短途（步行 / 打车 / 电车……）都归 transit */
+const MODE_CATEGORY: Partial<Record<TransportMode, CategoryKey>> = {
+  flight: 'flight',
+  rail: 'rail',
+  hsr: 'hsr',
+  ferry: 'ferry',
+  drive: 'drive',
+  bus: 'bus',
+}
+
+export function categoryOfMode(mode: TransportMode): CategoryKey {
+  return MODE_CATEGORY[mode] ?? 'transit'
+}
+
+/**
+ * 这张卡画什么票面：
+ * - 首次引用一条长途（`journey` = resolveDetails 的 journeyOf）且写了交通记录：画时间轴
+ * - 航班卡还没有票可画（首次引用的长途一条交通都没写，或者根本没写 `detail:`）：待填 ——
+ *   完整版画空骨架提醒作者，公开版不画，由调用方决定。骨架是机票的样子，所以只给航班卡
+ * - 其余（同一趟长途的后续提及、没有长途的火车卡……）：不画。后续提及曾画出一张全是「待填」的空票，与首张矛盾
+ */
+export function ticketOf(ev: Pick<TripEvent, 'category' | 'detailRef'>, journey: Journey | undefined): Transport[] | 'todo' | null {
+  if (journey && journey.transports.length > 0) return journey.transports
+  if (ev.category === 'flight' && (journey !== undefined || ev.detailRef === undefined)) return 'todo'
+  return null
+}
+

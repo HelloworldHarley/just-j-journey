@@ -1,5 +1,5 @@
 import type { Day, Leg, TripEvent } from '@jjj/schema'
-import { legsOf } from '@jjj/tripmd'
+import { eventGap, legsOf } from '@jjj/tripmd'
 
 /**
  * 列表视图的行编排。
@@ -29,7 +29,8 @@ export interface LegRow {
   opening: boolean
   /** 空档减去路上耗时。负数 = 时间冲突 */
   slackMin: number | null
-  gapMin: number
+  /** 后一个开始减前一个结束，不钳：负数 = 两个事件重叠。模糊时段或开场段为 null */
+  gapMin: number | null
 }
 
 export interface IdleRow {
@@ -55,43 +56,29 @@ export function buildTimeline(day: Day): TimelineRow[] {
     每一天就都会以一张什么都没说的卡开头。
     余量留空：前面没有事件的结束时刻可减，编一个只会误报冲突。
   */
-  if (opening) rows.push({ kind: 'leg', key: opening.id, leg: opening, opening: true, slackMin: null, gapMin: 0 })
+  if (opening) rows.push({ kind: 'leg', key: opening.id, leg: opening, opening: true, slackMin: null, gapMin: null })
 
   events.forEach((ev, i) => {
     const prev = i > 0 ? events[i - 1] : undefined
 
     if (prev) {
-      // 原始差值可能为负 —— 那是两个事件真的撞在一起，不能钳成 0 一了百了
-      const rawGap = ev.startMin - prev.endMin
-      const gapMin = Math.max(0, rawGap)
       const leg = after.get(prev.id)
-      // 模糊时段（上午/下午/全天）的起止是名义窗口，不是排定时刻 ——
-      // 拿它算余量会误报冲突，也不能拿它编出「N 小时空档」。
-      // 解析器的同名检查也是这么跳过的。
-      const fuzzy =
-        prev.timeKind === 'period' ||
-        prev.timeKind === 'allday' ||
-        ev.timeKind === 'period' ||
-        ev.timeKind === 'allday'
+      // 空档、余量、重叠与解析器的提醒是同一个 eventGap：原始差值不钳成 0（撞车就是负数），
+      // 模糊时段（上午/下午/全天）的名义窗口不算 —— 拿它算余量会误报冲突，也不能编出「N 小时空档」
+      const gap = eventGap(prev, ev, leg?.durationMin)
 
       if (leg) {
-        rows.push({
-          kind: 'leg',
-          key: leg.id,
-          leg,
-          opening: false,
-          slackMin: leg.durationMin === null || fuzzy ? null : gapMin - leg.durationMin,
-          gapMin,
-        })
+        rows.push({ kind: 'leg', key: leg.id, leg, opening: false, slackMin: gap?.slackMin ?? null, gapMin: gap?.gapMin ?? null })
       } else {
         // 没有通勤时也要有一行 —— 否则两张卡片会贴在一起，看不出先后。
         // 大段空档额外标出分钟数：「机场等 3 小时」是有用的信息，不能静默吞掉。
+        const minutes = Math.max(0, gap?.gapMin ?? 0)
         rows.push({
           kind: 'idle',
           key: `idle-${prev.id}`,
-          minutes: gapMin,
-          labelled: !fuzzy && gapMin >= IDLE_FLOOR,
-          overlapMin: !fuzzy && rawGap < 0 ? -rawGap : null,
+          minutes,
+          labelled: gap !== null && minutes >= IDLE_FLOOR,
+          overlapMin: gap?.overlapMin ?? null,
         })
       }
     }
@@ -111,20 +98,4 @@ export function buildTimeline(day: Day): TimelineRow[] {
  */
 export function isConflict(slackMin: number | null): boolean {
   return slackMin !== null && slackMin < 0
-}
-
-/**
- * 当天有时刻的安排从几点到几点。日头的时间范围、周视图的轴范围都用它。
- *
- * **全天事件不算进来** —— 一张周游券的名义窗口是 00:00–24:00，
- * 把它算进跨度，这天就永远显示「00:00–24:00」，周视图的轴也会被
- * 一整天撑开、真正有事的那十几个小时反而被压扁。全天事件另有画法。
- */
-export function daySpan(day: Day): { from: number; to: number } | null {
-  const timed = day.events.filter((e) => e.timeKind !== 'allday')
-  if (timed.length === 0) return null
-  return {
-    from: Math.min(...timed.map((e) => e.startMin)),
-    to: Math.max(...timed.map((e) => e.endMin)),
-  }
 }

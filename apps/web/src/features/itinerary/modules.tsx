@@ -1,7 +1,7 @@
 import type React from 'react'
 import { KeyRound, MoonStar } from 'lucide-react'
 import type { Place, Rental, Stay, TripEvent } from '@jjj/schema'
-import { daysBetween } from '@jjj/tripmd'
+import { nightsOf } from '@jjj/tripmd'
 import { formatMoney, formatMinutes, roundMoneyText, shortDate } from '../../lib/format.ts'
 import { Arrow, Dot, Field, SlotText, TermsRow, TimeStack } from './ticket-parts.tsx'
 import { SHOW_EMPTY_SLOTS, shownTerms } from '../../lib/public.ts'
@@ -49,7 +49,7 @@ interface StayCell {
 }
 
 export function StayModule({ stay }: { stay: Stay }) {
-  const nights = Math.max(1, daysBetween(stay.from.date, stay.to.date))
+  const nights = nightsOf(stay)
   const stars =
     stay.stars === undefined ? undefined : (
       <span className="tint-faved tracking-[1px]" title={`${stay.stars} 星`}>
@@ -141,7 +141,7 @@ export function RentalModule({
   const pickupName = pickup?.name ?? (SHOW_EMPTY_SLOTS ? '待填' : undefined)
   const dropoffName = dropoff?.name ?? (SHOW_EMPTY_SLOTS ? '待填' : undefined)
   const sameSpot = Boolean(pickup && dropoff && pickup.id === dropoff.id)
-  const days = Math.max(1, daysBetween(rental.from.date, rental.to.date))
+  const days = nightsOf(rental)
 
   return (
     <div className="mt-2.5 rounded-lg bg-[var(--paper-sunken)] px-3.5 pb-3 pt-2.5">

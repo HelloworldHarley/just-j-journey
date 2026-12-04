@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import type { Place, TripEvent } from '@jjj/schema'
-import { formatMinutes } from '../../lib/format.ts'
+import { timeLabel } from '@jjj/tripmd'
 import { MapLinkButton } from '../../components/MapLinkButton.tsx'
 import type { DayStop } from '../../lib/map-scene.ts'
 
@@ -168,7 +168,7 @@ export function PlaceCard({
           <ul className="mt-1.5 space-y-0.5">
             {events.map((e) => (
               <li key={e.id} className="flex items-baseline gap-2 text-[12.5px]">
-                <span className="tnum shrink-0 text-graphite">{formatMinutes(e.startMin)}</span>
+                <span className="tnum shrink-0 text-graphite">{timeLabel(e)}</span>
                 <button
                   type="button"
                   onClick={() => onShowInList(e.id)}

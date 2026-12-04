@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from '../src/parse.ts'
-import { setFrontmatterScalar } from '../src/frontmatter.ts'
+import { setFrontmatterScalar } from '../src/edits.ts'
 import { edit } from './support/index.ts'
 
 /**

@@ -1,5 +1,5 @@
 import type { Transport } from '@jjj/schema'
-import { addDays, daysBetween, parseClock } from './values.ts'
+import { addDays, daysBetween, parseClock, splitMinute } from './values.ts'
 
 /**
  * 换乘时间轴上每个节点落在哪一天 —— **时刻是输入，日期是派生**。
@@ -31,7 +31,6 @@ export interface TimelineDates {
   arr: string | undefined
 }
 
-const DAY = 1440
 
 /** "HH:MM" → 分钟；undefined / 不合法 → null。parseClock 的可空适配。 */
 function clockOf(t?: string): number | null {
@@ -61,9 +60,9 @@ export function timelineDates(t: Transport, eventDate?: string): TimelineDates {
     }
     if (!cur) return undefined
     if (elapsedMin !== null && prevClock !== null) {
-      const total = prevClock + elapsedMin
-      cur = addDays(cur, Math.floor(total / DAY))
-      prevClock = clock ?? ((total % DAY) + DAY) % DAY
+      const { dayOffset, minute } = splitMinute(prevClock + elapsedMin)
+      cur = addDays(cur, dayOffset)
+      prevClock = clock ?? minute
       return cur
     }
     if (clock === null) return undefined

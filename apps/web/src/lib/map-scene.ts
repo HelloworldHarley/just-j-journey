@@ -1,5 +1,5 @@
 import type { Leg, Trip } from '@jjj/schema'
-import { decodePolyline, legsOf } from '@jjj/tripmd'
+import { COORD_EPS, decodePolyline, legsOf } from '@jjj/tripmd'
 
 /**
  * 地图视图的场景模型 —— 纯函数，零依赖 maplibre，组件只画。
@@ -170,8 +170,6 @@ const FLAG_BITE = 7
 export function startFlagOffset(base: [number, number]): [number, number] {
   return [base[0], base[1] - (FLAG_SIZE + PIN_SIZE) / 2 + FLAG_BITE]
 }
-/** 约 1 米。与 geometry.ts 的端点容差同一个数量级：这个距离上分不出两个地点 */
-const COORD_EPS = 1e-5
 
 /**
  * 坐标重合的 pin 该往哪儿挪 —— 键是 `stopKey`，值是像素偏移，直接喂 `marker.setOffset()`。

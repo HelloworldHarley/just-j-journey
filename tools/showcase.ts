@@ -12,7 +12,7 @@
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_DATA_DIR, dataDir, isDefaultDataDir, readGeometry, readTrip, writeDataFile } from '@jjj/datadir'
-import { GEOMETRY_FILE, PLAN_FILE, SHOWCASE_ID, formatDiagnostics, planLabel, publicNotices, publicPlan } from '@jjj/tripmd'
+import { GEOMETRY_FILE, PLAN_FILE, SHOWCASE_ID, formatDiagnostics, planLabel, publicNotices, publicPlan, serializeGeometry } from '@jjj/tripmd'
 import { bold, die, dim, green, yellow } from './lib/cli.ts'
 
 const TITLE_PREFIX = '公开示范 · '
@@ -44,7 +44,7 @@ if (artifacts.problem) die(artifacts.problem)
 
 writeDataFile(DEFAULT_DATA_DIR, join(SHOWCASE_ID, PLAN_FILE), artifacts.md)
 // 路网只带对得上的那部分（民宿那几段自然掉了）；一条都不剩就连旧文件一起删
-if (artifacts.geometry) writeDataFile(DEFAULT_DATA_DIR, join(SHOWCASE_ID, GEOMETRY_FILE), JSON.stringify(artifacts.geometry))
+if (artifacts.geometry) writeDataFile(DEFAULT_DATA_DIR, join(SHOWCASE_ID, GEOMETRY_FILE), serializeGeometry(artifacts.geometry))
 else rmSync(join(DEFAULT_DATA_DIR, SHOWCASE_ID, GEOMETRY_FILE), { force: true })
 const notices = publicNotices(SHOWCASE_ID, artifacts)
 for (const w of notices) console.log(`  ${yellow('⚠')} ${w}`)

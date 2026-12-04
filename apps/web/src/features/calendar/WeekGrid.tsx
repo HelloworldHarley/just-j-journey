@@ -1,6 +1,7 @@
 import type React from 'react'
 import { useMemo } from 'react'
 import type { Day, Rental } from '@jjj/schema'
+import { isAllDay, isPeriod, isPoint, timeLabel } from '@jjj/tripmd'
 import {
   POINT_H,
   axisHeightPx,
@@ -61,7 +62,7 @@ export function WeekGrid({
     : []
 
   // 全天事件不占轴 —— 一个全天事件糊满整列会把这一天的形状抹掉
-  const alldayRows = Math.max(...days.map((d) => d.events.filter(isAllday).length), 0)
+  const alldayRows = Math.max(...days.map((d) => d.events.filter(isAllDay).length), 0)
 
   return (
     <div className="overflow-x-auto pb-4 [scrollbar-width:thin]">
@@ -79,7 +80,7 @@ export function WeekGrid({
                 className="tnum absolute right-1.5 -translate-y-1/2 text-[10.5px] text-graphite"
                 style={{ top: `${minuteToPct(m, axis)}%` }}
               >
-                {formatMinutes(m % 1440)}
+                {formatMinutes(m)}
               </span>
             ))}
           </div>
@@ -108,8 +109,6 @@ const HEADER_H = 46
 const ALLDAY_ROW_H = 20
 const alldayBandH = (rows: number): number => (rows === 0 ? 0 : rows * ALLDAY_ROW_H + 8)
 
-const isAllday = (e: Day['events'][number]): boolean => e.timeKind === 'allday'
-
 function Column({
   day,
   axis,
@@ -131,8 +130,8 @@ function Column({
   bands: { band: { topPct: number; bottomPct: number }; r: Rental }[]
   onOpen: (anchorId: string) => void
 }) {
-  const timed = day.events.filter((e) => !isAllday(e))
-  const allday = day.events.filter(isAllday)
+  const timed = day.events.filter((e) => !isAllDay(e))
+  const allday = day.events.filter(isAllDay)
 
   /*
     撞在一起的事件并排摊开（Apple Calendar 的做法）。
@@ -140,7 +139,7 @@ function Column({
     「15:00 清水寺」整个盖住 —— 确定的那件事反而看不见了。
     按视觉占位算重叠：时间点事件本身时长为 0，但它在屏幕上仍占 POINT_H。
   */
-  const lanes = useMemo(() => packLanes(day.events.filter((e) => !isAllday(e)).map(visualSpan)), [day])
+  const lanes = useMemo(() => packLanes(day.events.filter((e) => !isAllDay(e)).map(visualSpan)), [day])
 
   return (
     <div className="min-w-[88px] flex-1 border-l border-[var(--hairline)]">
@@ -207,8 +206,8 @@ function Column({
 
         {timed.map((e, i) => {
           const top = minuteToPct(e.startMin, axis)
-          const point = e.endMin <= e.startMin
-          const fuzzy = e.timeKind === 'period'
+          const point = isPoint(e)
+          const fuzzy = isPeriod(e)
           const { lane, lanes: n } = lanes[i]!
           const slot = laneSlot(lane, n)
           return (
@@ -227,7 +226,7 @@ function Column({
                 height: point ? POINT_H : `${minuteToPct(e.endMin, axis) - top}%`,
                 minHeight: point ? undefined : POINT_H,
               }}
-              title={`${formatMinutes(e.startMin)} ${e.title}`}
+              title={`${timeLabel(e)} ${e.title}`}
             >
               {/* 时间点只有 18px 高，两行会被拦腰切断 —— 那种情况单行省略 */}
               <span className={`block text-left ${point ? 'truncate' : 'line-clamp-2 break-all'}`}>

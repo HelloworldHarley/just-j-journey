@@ -1,6 +1,7 @@
 import {
   CATEGORIES,
   CONSTRAINTS,
+  FLAGS,
   TRANSPORTS,
   type Day,
   type Place,
@@ -8,8 +9,9 @@ import {
   type TripEvent,
 } from '@jjj/schema'
 import { roundMoneyText } from './cost.ts'
+import { BOOKING_LABEL, POINT_MIN, bookingState, isAllDay, isPeriod, isTentative, timeLabel } from './event.ts'
 import { legsOf } from './resolve.ts'
-import { addDays, formatLatLng, formatMinutes, placeQuery } from './values.ts'
+import { addDays, formatDurationZh, formatLatLng, formatMinutes, placeQuery, splitMinute } from './values.ts'
 
 /**
  * RFC 5545 日历导出。
@@ -55,10 +57,9 @@ function esc(v: string): string {
 }
 
 /** "2026-10-01" + 1105 → "20261001T182500"（浮动本地时间，配 TZID） */
-function localStamp(date: string, minute: number): string {
-  const m = ((minute % 1440) + 1440) % 1440
-  const ymd = dateStamp(date, Math.floor(minute / 1440))
-  return `${ymd}T${String(Math.floor(m / 60)).padStart(2, '0')}${String(m % 60).padStart(2, '0')}00`
+function localStamp(date: string, min: number): string {
+  const { dayOffset, minute } = splitMinute(min)
+  return `${dateStamp(date, dayOffset)}T${formatMinutes(minute).replace(':', '')}00`
 }
 
 function dateStamp(date: string, dayOffset = 0): string {
@@ -140,13 +141,13 @@ function eventBlock(
   push(L, 'UID', `${ev.id}@${trip.id}.jjj`)
   push(L, 'DTSTAMP', ctx.dtstamp)
 
-  if (ev.timeKind === 'allday') {
+  if (isAllDay(ev)) {
     push(L, 'DTSTART;VALUE=DATE', dateStamp(day.date))
     push(L, 'DTEND;VALUE=DATE', dateStamp(day.date, 1))
   } else {
     push(L, `DTSTART;TZID=${ctx.tz}`, localStamp(day.date, ev.startMin))
-    // 时间点事件（时长 0）给 30 分钟，否则很多日历 App 渲染成看不见的一条线
-    const end = ev.endMin > ev.startMin ? ev.endMin : ev.startMin + 30
+    // 时间点事件（时长 0）给一个名义时长，否则很多日历 App 渲染成看不见的一条线
+    const end = ev.endMin > ev.startMin ? ev.endMin : ev.startMin + POINT_MIN.calendar
     push(L, `DTEND;TZID=${ctx.tz}`, localStamp(day.date, end))
   }
 
@@ -162,8 +163,8 @@ function eventBlock(
   const desc = describeEvent(trip, day, ev, places)
   if (desc) push(L, 'DESCRIPTION', esc(desc))
 
-  // 时间未定的时段事件标为 TENTATIVE，日历里显示为待定
-  if (ev.timeKind === 'period' || ev.flags.includes('tentative')) {
+  // 时间未定的时段事件也标为 TENTATIVE：日历 App 里写不出「下午」，只能显示为待定
+  if (isTentative(ev)) {
     push(L, 'STATUS', 'TENTATIVE')
   } else {
     push(L, 'STATUS', 'CONFIRMED')
@@ -172,7 +173,7 @@ function eventBlock(
 
   // 提醒给「待订」的事件。收藏是用户在界面上标的，
   // .ics 是构建期产物读不到，Phase 6 有后端后再按收藏加提醒。
-  if (ctx.reminder > 0 && ev.flags.includes('needs-booking')) {
+  if (ctx.reminder > 0 && bookingState(ev) === 'todo') {
     L.push('BEGIN:VALARM')
     push(L, 'ACTION', 'DISPLAY')
     push(L, 'TRIGGER', `-PT${ctx.reminder}M`)
@@ -196,13 +197,12 @@ function describeEvent(
 ): string {
   const parts: string[] = []
 
-  const marks: string[] = []
-  if (ev.flags.includes('tentative')) marks.push('待定')
-  if (ev.flags.includes('optional')) marks.push('可选，赶不上可砍')
-  if (ev.flags.includes('needs-booking')) marks.push('待预订')
+  // 标记的字与卡片同一套：标记的取 schema 的中文名，预订状态取 bookingState（预订块优先于标记）
+  const marks = (['tentative', 'optional'] as const).filter((f) => ev.flags.includes(f)).map((f) => FLAGS[f].zh)
+  if (bookingState(ev) === 'todo') marks.push(BOOKING_LABEL.todo)
   if (marks.length) parts.push(marks.join(' · '))
 
-  if (ev.timeKind === 'period') parts.push(`时间未定（${ev.timeRaw}）`)
+  if (isPeriod(ev)) parts.push(`时间未定（${timeLabel(ev)}）`)
   if (ev.cost) parts.push(`费用：${roundMoneyText(ev.cost.raw)}`) // 与卡片同一取整
   if (ev.booking?.note) parts.push(`预订：${ev.booking.note}`)
 
@@ -218,7 +218,7 @@ function describeEvent(
     const t = TRANSPORTS[leg.mode]
     const to = leg.to ? places.get(leg.to) : undefined
     const bits = [`→ 下一站：${t.zh}`]
-    if (leg.durationMin !== null) bits.push(`${leg.durationMin} 分钟`)
+    if (leg.durationMin !== null) bits.push(formatDurationZh(leg.durationMin))
     if (to) bits.push(`到 ${to.name}`)
     if (leg.label) bits.push(`（${leg.label}）`)
     parts.push(bits.join(' '))
@@ -242,7 +242,7 @@ function constraintBlock(
   push(L, 'UID', `constraint-${index}@${trip.id}.jjj`)
   push(L, 'DTSTAMP', ctx.dtstamp)
   push(L, `DTSTART;TZID=${ctx.tz}`, localStamp(c.date, c.minute))
-  push(L, `DTEND;TZID=${ctx.tz}`, localStamp(c.date, c.minute + 15))
+  push(L, `DTEND;TZID=${ctx.tz}`, localStamp(c.date, c.minute + POINT_MIN.constraint))
   push(L, 'SUMMARY', esc(`⏱ ${c.label}`))
   push(L, 'CATEGORIES', esc(def.zh))
   push(L, 'STATUS', 'CONFIRMED')

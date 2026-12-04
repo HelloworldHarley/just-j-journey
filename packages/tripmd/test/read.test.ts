@@ -147,13 +147,13 @@ describe('枚举：全角、大小写、中文名都认，同一套口径', () =
 
   it('类别 / 标记 / 预订状态 / 交通方式认中文名与各种写法', () => {
     const md = doc(day1(
-      event('A', 'time: "09:00"', 'category: 景点', 'flags: Needs Booking', 'booking: {status: 已预订}', 'to_next: {mode: 步行, minutes: 10}'),
+      event('A', 'time: "09:00"', 'category: 景点', 'flags: Needs Booking', 'booking: {status: 需预订}', 'to_next: {mode: 步行, minutes: 10}'),
       event('B', 'time: "10:00"', 'category: ＳＩＧＨＴ'),
     ))
     const { trip, diagnostics } = parse(md)
     expect(diagnostics).toEqual([])
     const [a, b] = trip!.days[0]!.events
-    expect(a).toMatchObject({ category: 'sight', flags: ['needs-booking'], booking: { status: 'booked' } })
+    expect(a).toMatchObject({ category: 'sight', flags: ['needs-booking'], booking: { status: 'required' } })
     expect(b!.category).toBe('sight')
     expect(trip!.days[0]!.legs[0]!.mode).toBe('walk')
   })
