@@ -14,7 +14,6 @@ import { missingCoords } from '@jjj/tripmd'
 import {
   ARROW_SIZE,
   FLAG_SIZE,
-  MAP_COLORS,
   PIN_SIZE,
   cardFocusOffset,
   dashCasing,
@@ -34,6 +33,7 @@ import { VIEW_KEYS, useViewState } from '../../lib/settings.ts'
 import { PUBLIC_BUILD } from '../../lib/public.ts'
 import { useOpenInList } from '../../lib/nav.ts'
 import { dayLabel } from '../../lib/format.ts'
+import { MAP_COLORS } from '../../lib/colors.ts'
 import { PlaceCard } from './PlaceCard.tsx'
 import { DIM_LINE, applyDay, applyRoutes, lineOpacity, routeSource, sceneData } from './scene-layers.ts'
 

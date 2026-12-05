@@ -1,10 +1,4 @@
-import {
-  groupKeyOf,
-  type CategoryKey,
-  type Cost,
-  type GroupKey,
-  type Trip,
-} from '@jjj/schema'
+import { CATEGORIES, type CategoryKey, type Cost, type GroupKey, type Trip } from '@jjj/schema'
 import { travelerCount } from './cost.ts'
 import { categoryOfMode, detailIndex, journeyMode } from './resolve.ts'
 
@@ -30,6 +24,15 @@ export interface BudgetItem {
   amount: number | null
   currency?: string
   optional: boolean
+}
+
+/**
+ * 类别 → 三分组（玩 / 吃 / 其他）。预算聚合、首页竖条、日程轨这些「构成占比」都按三分 ——
+ * 五种颜色的堆叠条反而读不出来。住、行、事务并进「其他」
+ */
+export function groupKeyOf(category: CategoryKey): GroupKey {
+  const k = CATEGORIES[category].kind
+  return k === 'play' || k === 'food' ? k : 'other'
 }
 
 /** 玩 / 吃 / 其他三组从零记起 */
@@ -144,4 +147,3 @@ export function buildBudget(trip: Trip, currency?: string) {
   } as const
 }
 
-export type Budget = ReturnType<typeof buildBudget>

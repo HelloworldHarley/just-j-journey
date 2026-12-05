@@ -32,14 +32,6 @@ export class DiagnosticBag {
     return this.items.some((d) => d.severity === 'error')
   }
 
-  get errorCount(): number {
-    return this.items.filter((d) => d.severity === 'error').length
-  }
-
-  get warningCount(): number {
-    return this.items.filter((d) => d.severity === 'warning').length
-  }
-
   sorted(): Diagnostic[] {
     return [...this.items].sort((a, b) => a.line - b.line)
   }

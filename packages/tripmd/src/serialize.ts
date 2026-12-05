@@ -26,7 +26,7 @@ import { formatDurationCompact, formatLatLng } from './values.ts'
  * 按需加引号。宁可多引不可少引 —— "13:11" 不引会被 YAML 1.1 解析器
  * 读成六十进制 791，布尔/空值形似字符串同理。
  */
-export function scalar(v: string): string {
+function scalar(v: string): string {
   if (v === '') return '""'
   const needsQuote =
     /[:#{}[\],&*!|>'"%@`\\\n]/.test(v) ||
@@ -42,9 +42,9 @@ export function scalar(v: string): string {
  * 值三种形态：字符串走 scalar() 引号规则；数字原样；{raw} 已渲染好的 YAML 片段
  * （嵌套流式列表用，不能再被引号包一层）。
  */
-export type FlowVal = string | number | { raw: string } | undefined | null
+type FlowVal = string | number | { raw: string } | undefined | null
 
-export function flowMap(entries: [string, FlowVal][]): string {
+function flowMap(entries: [string, FlowVal][]): string {
   const parts = entries
     .filter((e): e is [string, string | number | { raw: string }] => e[1] !== undefined && e[1] !== null)
     .map(([k, v]) =>
@@ -77,7 +77,7 @@ function constraintsBlock(trip: Trip): string | null {
   const L = ['## 硬约束', '', '```trip-constraints']
   for (const c of trip.constraints) {
     L.push(`- kind: ${c.kind}`)
-    L.push(`  at: ${scalar(c.at)}`)
+    L.push(`  at: ${scalar(c.at.raw)}`)
     L.push(`  label: ${scalar(c.label)}`)
     if (c.note) L.push(`  note: ${scalar(c.note)}`)
   }
@@ -155,7 +155,6 @@ function placesBlock(trip: Trip): string | null {
     if (p.nameEn) L.push(`  en: ${scalar(p.nameEn)}`)
     if (p.coord) L.push(`  coord: ${formatLatLng(p.coord)}`)
     L.push(`  category: ${p.category}`)
-    if (p.tentative) L.push(`  tentative: true`)
     if (p.gmapsPlaceId) L.push(`  gmaps_place_id: ${scalar(p.gmapsPlaceId)}`)
     if (p.url) L.push(`  url: ${scalar(p.url)}`)
     if (p.note) L.push(`  note: ${scalar(p.note)}`)

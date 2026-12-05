@@ -27,7 +27,6 @@ export const PlaceSchema = z.object({
   /** [lng, lat] —— GeoJSON 顺序。作者格式里写的是 lat,lng，解析器负责调换。 */
   coord: CoordSchema.nullable(),
   category: z.enum(CATEGORY_KEYS),
-  tentative: z.boolean().default(false),
   gmapsPlaceId: z.string().optional(),
   url: z.string().optional(),
   note: z.string().optional(),
@@ -247,8 +246,6 @@ export const DaySchema = z.object({
   date: z.string().regex(iso),
   weekday: z.string(),
   theme: z.string().optional(),
-  /** 地图上这一天的路径色 */
-  color: z.string(),
   sunrise: z.string().optional(),
   sunset: z.string().optional(),
   /** 当天导语（h2 与第一个 h3 之间的自由 Markdown） */
@@ -257,21 +254,18 @@ export const DaySchema = z.object({
   legs: z.array(LegSchema),
 })
 
-export const ConstraintSchema = z.object({
-  kind: z.enum(CONSTRAINT_KINDS),
-  /** "YYYY-MM-DD HH:MM" */
-  at: z.string(),
-  date: z.string().regex(iso),
-  minute: z.number().int().min(0),
-  label: z.string().min(1),
-  note: z.string().optional(),
-})
-
-/** "YYYY-MM-DD HH:MM" 拆解后的时刻，raw 原样保留供导出 */
+/** "YYYY-MM-DD HH:MM" 拆解后的时刻，raw 原样保留供导出。约束、住宿、租车的时刻都是这个形状 */
 export const MomentSchema = z.object({
   raw: z.string(),
   date: z.string().regex(iso),
   minute: z.number().int().min(0),
+})
+
+export const ConstraintSchema = z.object({
+  kind: z.enum(CONSTRAINT_KINDS),
+  at: MomentSchema,
+  label: z.string().min(1),
+  note: z.string().optional(),
 })
 
 /**
@@ -423,14 +417,11 @@ export const TripSummarySchema = TripSchema.pick({
   ),
 })
 
-export type Coord = z.infer<typeof CoordSchema>
 export type Place = z.infer<typeof PlaceSchema>
 export type Variant = z.infer<typeof VariantSchema>
-export type Booking = z.infer<typeof BookingSchema>
 export type Cost = z.infer<typeof CostSchema>
 export type Transport = z.infer<typeof TransportSchema>
 export type TransportStop = z.infer<typeof TransportStopSchema>
-export type TransportLeg = z.infer<typeof TransportLegSchema>
 export type TripEvent = z.infer<typeof EventSchema>
 export type Leg = z.infer<typeof LegSchema>
 export type Day = z.infer<typeof DaySchema>

@@ -1,5 +1,6 @@
-import { ACCENT_KEYS, GROUP_KEYS, type AccentKey, type GroupKey } from '@jjj/schema'
+import { GROUP_KEYS } from '@jjj/schema'
 import { isCurrencyCode, type CurrencyCode } from '@jjj/tripmd'
+import { ACCENT_KEYS, type PaletteToken, type TokenColor } from './colors.ts'
 import { isRecord, json, peekStored, readStored, subscribeStored, useStored, writeStored } from './storage.ts'
 
 /**
@@ -15,14 +16,8 @@ import { isRecord, json, peekStored, readStored, subscribeStored, useStored, wri
 
 const STORAGE_KEY = 'jjj:settings'
 
-export type PaletteToken = GroupKey | AccentKey
-/** 能自定义颜色的令牌：分组色（玩/吃/其他）+ 强调色（住/行/收藏/注意） */
+/** 能自定义颜色的令牌：分组色（玩/吃/其他）+ 强调色（住/行/收藏/注意），出厂值在 colors.ts */
 export const PALETTE_TOKENS: readonly PaletteToken[] = [...GROUP_KEYS, ...ACCENT_KEYS]
-
-export interface TokenColor {
-  light: string
-  dark: string
-}
 
 /** 外观：跟随系统 / 强制浅色 / 强制深色 */
 export type ThemeMode = 'system' | 'light' | 'dark'
@@ -74,10 +69,6 @@ export function updateSettings(patch: Partial<Settings>): Settings {
   const next = { ...readSettings(), ...patch }
   writeStored(STORAGE_KEY, next, JSON.stringify(next))
   return next
-}
-
-export function resetSettings(): void {
-  writeStored(STORAGE_KEY, DEFAULT_SETTINGS, null)
 }
 
 /** 设置一变（本页改、别的标签页改）就回调 —— main.tsx 靠它重新注入配色与外观 */

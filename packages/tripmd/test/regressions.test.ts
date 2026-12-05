@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { dayColor } from '@jjj/schema'
 import { parse } from '../src/parse.ts'
 import { summarize } from '../src/summary.ts'
 import { serialize } from '../src/serialize.ts'
@@ -44,26 +43,15 @@ describe('坐标方向字母', () => {
   })
 })
 
-describe('day.color 与书写顺序无关', () => {
-  // Day 2 故意写在 Day 1 前面
+describe('乱序书写的天', () => {
+  // Day 2 故意写在 Day 1 前面（按天号取色的回归在 web 的 map-scene.test 里 —— 颜色是展示，不在数据模型上）
   const outOfOrder = wrap(
     `## Day 2 · 2026-10-02\n${event('B', '"10:00"')}## Day 1 · 2026-10-01\n${event('A', '"10:00"')}`,
   )
 
-  it('颜色由 day.index 决定，而不是标题在文件里的出现顺序', () => {
-    // 曾经取自 forEach 的下标，于是 Day 1 拿到第 2 个色。
-    // 注意：只断言「幂等」是不够的 —— 所有天同一个颜色也满足幂等，
-    // 必须钉住「按 index 取色环」这个具体性质
-    const days = parse(outOfOrder).trip!.days
-    const byIndex = new Map(days.map((d) => [d.index, d.color]))
-    expect(byIndex.get(1)).toBe(dayColor(1))
-    expect(byIndex.get(2)).toBe(dayColor(2))
-    expect(byIndex.get(1)).not.toBe(byIndex.get(2))
-  })
-
   it('乱序书写时仍然语义幂等', () => {
-    // serialize 总按日期排序输出，取书写顺序的话往返一次颜色就互换 ——
-    // roundtrip 测试的两个 fixture 恰好都是顺序书写，测不到这个 case
+    // serialize 总按日期排序输出 —— 任何按书写顺序派生的东西往返一次就变了；
+    // roundtrip 测试的 fixture 恰好都是顺序书写，测不到这个 case
     const once = parse(outOfOrder).trip
     expect(once).not.toBeNull()
     expect(parse(serialize(once!)).trip).toEqual(once)

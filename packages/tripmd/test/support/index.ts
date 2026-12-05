@@ -1,12 +1,10 @@
 import {
-  ConstraintSchema,
   DaySchema,
   EventSchema,
   LegSchema,
   PlaceSchema,
   TransportSchema,
   TripSchema,
-  type Constraint,
   type Day,
   type Leg,
   type Place,
@@ -14,7 +12,6 @@ import {
   type Trip,
   type TripEvent,
 } from '@jjj/schema'
-import { formatMinutes } from '../../src/values.ts'
 import { parse } from '../../src/parse.ts'
 import type { Diagnostic } from '../../src/diagnostics.ts'
 
@@ -63,7 +60,6 @@ export function makeDay(over: Partial<Day> = {}): Day {
     index: 1,
     date: '2026-10-01',
     weekday: '周四',
-    color: '#000000',
     events: [],
     legs: [],
     ...over,
@@ -83,11 +79,6 @@ export function makePlace(over: Partial<Place> & Pick<Place, 'id'>): Place {
 /** 一段长途交通：缺省航班 */
 export function makeTransport(over: Partial<Transport> = {}): Transport {
   return TransportSchema.parse({ mode: 'flight', ...over })
-}
-
-/** 硬约束：`at` 由日期与分钟拼出，和解析器产出的形状一致 */
-export function makeConstraint(over: Partial<Constraint> & Pick<Constraint, 'kind' | 'date' | 'minute' | 'label'>): Constraint {
-  return ConstraintSchema.parse({ at: `${over.date} ${formatMinutes(over.minute)}`, ...over })
 }
 
 /** 行程：缺省 2026-10-01 ~ 10-05、UTC、私有、没有天 */

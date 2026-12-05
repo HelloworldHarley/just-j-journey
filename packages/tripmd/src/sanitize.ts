@@ -249,7 +249,6 @@ const PLACE: Policy<Place, PlaceCtx> = {
     return blurred
   },
   category: 'keep',
-  tentative: 'keep',
   gmapsPlaceId: privateSecret,
   url: privateSecret,
   note: privateSecret, // 怎么找门
@@ -316,7 +315,6 @@ const DAY: Policy<Day, DayCtx> = {
   date: 'keep',
   weekday: 'keep',
   theme: 'keep',
-  color: 'keep',
   sunrise: 'keep',
   sunset: 'keep',
   intro: 'keep',

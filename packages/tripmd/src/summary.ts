@@ -1,5 +1,5 @@
-import { groupKeyOf, type Day, type Trip, type TripSummary } from '@jjj/schema'
-import { emptyGroupTally } from './budget.ts'
+import type { Day, Trip, TripSummary } from '@jjj/schema'
+import { emptyGroupTally, groupKeyOf } from './budget.ts'
 import { POINT_MIN, daySpan, isAllDay, todoCount } from './event.ts'
 
 /**

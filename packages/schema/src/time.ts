@@ -11,19 +11,6 @@ export type TimeKind = (typeof TIME_KINDS)[number]
 export const PERIOD_KEYS = ['morning', 'afternoon', 'evening', 'night'] as const
 export type PeriodKey = (typeof PERIOD_KEYS)[number]
 
-/**
- * 时段关键字映射到的默认时间窗。
- *
- * 这些是「未定」而非「排定」—— UI 必须用斜纹块区分，
- * 否则一个 afternoon 会被误读成真的从 13:00 排到 18:00。
- */
-export const PERIOD_WINDOWS: Record<PeriodKey, [number, number]> = {
-  morning: [8 * 60, 12 * 60],
-  afternoon: [13 * 60, 18 * 60],
-  evening: [18 * 60, 22 * 60],
-  night: [22 * 60, 24 * 60],
-}
-
 export const PERIOD_ZH: Record<PeriodKey, string> = {
   morning: '上午',
   afternoon: '下午',
@@ -31,6 +18,5 @@ export const PERIOD_ZH: Record<PeriodKey, string> = {
   night: '夜间',
 }
 
-
-// 怎么认（时段别名、resolvePeriod）住在 @jjj/tripmd 的 vocab.ts，时刻的解析与格式化在 values.ts ——
-// schema 只描述形状、不做决定。
+// 怎么认（时段别名、resolvePeriod）住在 @jjj/tripmd 的 vocab.ts；时段落到哪个时间窗、
+// 时刻的解析与格式化在 values.ts —— schema 只描述形状、不做决定。

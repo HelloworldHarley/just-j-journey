@@ -1,5 +1,6 @@
 import type { Leg, Trip } from '@jjj/schema'
 import { decodePolyline, legsOf, sameCoord } from '@jjj/tripmd'
+import { dayColor } from './colors.ts'
 
 /**
  * 地图视图的场景模型 —— 纯函数，零依赖 maplibre，组件只画。
@@ -33,7 +34,7 @@ export interface DaySegment {
 export interface DayPath {
   dayIndex: number
   date: string
-  /** 解析器已按 dayColor(index) 算好挂在 Day 上 —— 单一来源，这里只读 */
+  /** 这一天的路径色：按天号取色环（colors.ts 的 dayColor）—— 不按数组下标，乱序书写也不会错位 */
   color: string
   stops: DayStop[]
   /** 逐段的动线；stops 少于 2 站时为空 */
@@ -105,7 +106,7 @@ export function dayPaths(trip: Trip): DayPath[] {
     return {
       dayIndex: day.index,
       date: day.date,
-      color: day.color,
+      color: dayColor(day.index),
       stops: nodes.map((n) => n.stop),
       segments,
     }
@@ -147,21 +148,6 @@ export function straightSegments(stops: readonly DayStop[]): DaySegment[] {
 export function stopKey(dayIndex: number, seq: number): string {
   return `${dayIndex}:${seq}`
 }
-
-/**
- * 地图上的颜色不随主题变 —— 全都压在底图上，与页面的深浅档无关。
- * pin、旗子、路线、箭头的描边共用一种米白：彩色底图上靠它把天色托出来
- */
-export const MAP_COLORS = {
-  halo: '#fffdf6',
-  /** 瓦片不可达时的兜底纸底 */
-  paper: '#f1e9d2',
-  /** 3d 档的建筑挤出 */
-  building: '#d9d0be',
-  /** 起点旗的黑格 / 白格 */
-  flagInk: '#1d1a14',
-  flagCloth: '#fdfcf7',
-} as const
 
 /** pin 直径。`index.css` 的 `.map-pin` 读 MapView 注入的 --pin-size，不另写一份 */
 export const PIN_SIZE = 22

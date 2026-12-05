@@ -23,7 +23,6 @@ import {
   oneOf,
   readRecord,
   text,
-  yesNo,
   type Cursor,
   type Fields,
   type Rec,
@@ -68,10 +67,13 @@ const PLACE = {
     en: { read: text, aliases: ['nameEn'] },
     coord: { read: latLng },
     category: { read: oneOf(CATEGORY) },
-    tentative: { read: yesNo, level: 'warning' },
     gmaps_place_id: { ...display, aliases: ['gmapsPlaceId'] },
     url: display,
     note: display,
+  },
+  // 地点上的「待定」从来没有任何视图显示过 —— 待定是安排的状态，写在事件上
+  retired: {
+    tentative: ['地点的 `tentative` 已退役（从来没有显示过），已忽略', '还没定的是那项安排：在用到它的事件上写 `flags: [tentative]`', 'warning'],
   },
 } satisfies RecordSpec<Fields>
 
@@ -232,7 +234,6 @@ export function readPlaces(
       nameEn: v.en,
       coord: v.coord ?? null,
       category: v.category ?? 'sight',
-      tentative: v.tentative ?? false,
       gmapsPlaceId: v.gmaps_place_id,
       url: v.url,
       note: v.note,
@@ -258,7 +259,7 @@ export function readPlaces(
 /** 只有名字的地点：事件引用了地点表里没有的名字时自动建档，坐标留空，等 enrich 或人工补。id 避开已有的那些 */
 export function stubPlace(name: string, category: CategoryKey, existing: Iterable<Place>): Place {
   const ids = new Set([...existing].map((p) => p.id))
-  return { id: allocPlaceId(name, undefined, ids), name, coord: null, category, tentative: false }
+  return { id: allocPlaceId(name, undefined, ids), name, coord: null, category }
 }
 
 export type PlaceResolver = (name: string, line: number, category: CategoryKey) => string
@@ -292,7 +293,7 @@ export function readConstraints(bag: DiagnosticBag, constraintFences: Fence[]): 
   eachItem(bag, constraintFences, 'trip-constraints', (rec, at, i) => {
     const v = readRecord(bag, at, rec, CONSTRAINT, whereOf('约束', rec, ['label'], i))
     if (!v.kind || !v.at || !v.label) return
-    constraints.push({ kind: v.kind, at: v.at.raw, date: v.at.date, minute: v.at.minute, label: v.label, note: v.note })
+    constraints.push({ kind: v.kind, at: v.at, label: v.label, note: v.note })
   })
   return constraints
 }

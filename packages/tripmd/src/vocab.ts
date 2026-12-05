@@ -228,6 +228,7 @@ const TRANSPORT_ALIASES: Readonly<Record<string, TransportMode>> = {
   link: 'rail',
   shinkansen: 'hsr',
   bullettrain: 'hsr',
+  bullet: 'hsr',
   highspeedrail: 'hsr',
   tram: 'streetcar',
   trolley: 'streetcar',

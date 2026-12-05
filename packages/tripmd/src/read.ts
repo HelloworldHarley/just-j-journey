@@ -1,4 +1,5 @@
 import { isNode, isScalar, LineCounter, parseDocument, type Document } from 'yaml'
+import type { Moment } from '@jjj/schema'
 import { DiagnosticBag, suggest } from './diagnostics.ts'
 import { CURRENCY_CODES, currencyCode } from './cost.ts'
 import { normalizeText } from './text.ts'
@@ -138,14 +139,8 @@ export const clock: Reader<string> = (raw, fail) => {
   return undefined
 }
 
-export interface DateTimeValue {
-  raw: string
-  date: string
-  minute: number
-}
-
 /** 日期加可选时刻（`2026-10-05 11:20`）；只写日期时按 defaultMinute 补（见 values.ts 的 DEFAULT_MINUTE） */
-export function dateTime(defaultMinute: number): Reader<DateTimeValue> {
+export function dateTime(defaultMinute: number): Reader<Moment> {
   return (raw, fail) => {
     const s = verbatim(raw)
     const dt = s === undefined ? null : parseDateTime(s, defaultMinute)
@@ -200,12 +195,6 @@ export const currency: Reader<string> = (raw, fail) => {
   const code = s === undefined ? undefined : currencyCode(s)
   if (code !== undefined) return code
   fail('币种代码', `可用：${CURRENCY_CODES.join(' / ')}，或它们的中文名；表外的币种写三个字母的代码`)
-  return undefined
-}
-
-export const yesNo: Reader<boolean> = (raw, fail) => {
-  if (typeof raw === 'boolean') return raw
-  fail('true 或 false')
   return undefined
 }
 
@@ -333,8 +322,11 @@ export interface RecordSpec<F extends Fields> {
   /** 未知键提醒里的块名，如 `trip-event` */
   block: string
   fields: F
-  /** 退役的键：写了就报错并说明搬去哪了 —— 静默忽略等于丢数据 */
-  retired?: Readonly<Record<string, readonly [message: string, hint: string]>>
+  /**
+   * 退役的键：写了就说明搬去哪了 —— 静默忽略等于丢数据。默认报错（内容搬了家，留着会丢）；
+   * 标 'warning' 的是从来没被用上的字段，提醒一声就忽略，不挡住已有的行程
+   */
+  retired?: Readonly<Record<string, readonly [message: string, hint: string, level?: 'warning']>>
 }
 
 /**
@@ -351,7 +343,7 @@ export function readRecord<F extends Fields>(bag: DiagnosticBag, at: Cursor, rec
     if (spellings.includes(key)) continue
     const why = retired[key]
     if (why) {
-      bag.error(at.lineOf(key), why[0], why[1])
+      ;(why[2] === 'warning' ? bag.warn : bag.error).call(bag, at.lineOf(key), why[0], why[1])
       continue
     }
     // 拼错的键多半就是想写那个最像的字段：那个字段若是错误级（时间、日期、钱、结构、hide），这一条也是错误 ——

@@ -20,7 +20,8 @@ import {
 } from '@jjj/tripmd'
 import { DATA_DIR_ENV, envValue } from './env.ts'
 
-export * from './env.ts'
+// 对外只给这几个：环境变量的名字与读法（DATA_DIR_ENV 只在这个文件里用，数据目录一律经 dataDir() 取）
+export { CALENDAR_TOKEN_ENV, DEV_HOST_ENV, envValue, isPublicBuild, publicBuildEnv, PUBLIC_DEV_ENV } from './env.ts'
 
 /**
  * 数据目录 —— 代码与数据的分界线，**以文件形态**看它的唯一一处。布局（文件叫什么）在 @jjj/tripmd 的 layout.ts。
@@ -87,7 +88,7 @@ function subdirs(root: string): string[] {
     .sort()
 }
 
-export interface TripFile extends ParseResult {
+interface TripFile extends ParseResult {
   /** 诊断里指名用：`<id>/plan.md` */
   label: string
 }
@@ -188,7 +189,7 @@ export function hasDataFile(root: string, rel: string): boolean {
 }
 
 /** 数据目录里一个文件的文本；不存在、不是普通文件、或真实位置在目录外，返回 null */
-export function readDataFile(root: string, rel: string): string | null {
+function readDataFile(root: string, rel: string): string | null {
   const file = insideDir(root, rel)
   return file && isFile(file) ? readFileSync(file, 'utf8') : null
 }
@@ -263,7 +264,7 @@ const isFile = (p: string): boolean => statSync(p, { throwIfNoEntry: false })?.i
 const isDir = (p: string): boolean => statSync(p, { throwIfNoEntry: false })?.isDirectory() === true
 
 /** 数据目录里会出现的文件类型 —— dev 服务器直出、构建体检的静态服务器都用这张表 */
-export const DATA_MIME: Readonly<Record<string, string>> = {
+const DATA_MIME: Readonly<Record<string, string>> = {
   '.md': 'text/markdown; charset=utf-8',
   '.json': 'application/json',
   '.ics': 'text/calendar',

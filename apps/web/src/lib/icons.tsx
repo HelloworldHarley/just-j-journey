@@ -1,27 +1,18 @@
 import {
-  AlarmClock,
   Bike,
-  BedDouble,
   Bus,
   CakeSlice,
-  CalendarCheck,
   Car,
   CarFront,
+  CarTaxiFront,
   ClipboardList,
   Coffee,
-  CarTaxiFront,
   Footprints,
   Hotel,
   House,
-  KeyRound,
   Landmark,
-  LogIn,
-  LogOut,
-  MapPin,
   Mountain,
   Plane,
-  PlaneLanding,
-  PlaneTakeoff,
   Ship,
   Sunset,
   Ticket,
@@ -32,46 +23,47 @@ import {
   Wine,
   type LucideIcon,
 } from 'lucide-react'
+import type { CategoryKey, TransportMode } from '@jjj/schema'
 
 /**
- * lucide 而非 emoji。
+ * 图标是展示，只属于网页层：类别一张、交通方式一张，按键写全 ——
+ * schema 加一个类别或交通方式，这里不补图标就编译不过（曾经按名字字符串查一张总表，
+ * 写错名字只会悄悄退成一枚通用图钉，表里还躺着 8 个永远取不到的图标）。
  *
- * emoji 在各平台渲染差异很大，而且 ✈ (U+2708) 默认是文本呈现、🚊 是彩色呈现，
- * 混排会一半单色一半彩色。lucide 的几何线条风格也更贴「导视系统」这个母题。
+ * lucide 而非 emoji：emoji 在各平台渲染差异很大，而且 ✈ (U+2708) 默认是文本呈现、
+ * 🚊 是彩色呈现，混排会一半单色一半彩色。lucide 的几何线条风格也更贴「导视系统」这个母题。
  */
-const REGISTRY: Record<string, LucideIcon> = {
-  Plane,
-  PlaneLanding,
-  PlaneTakeoff,
-  TrainFront,
-  TrainFrontTunnel,
-  TramFront,
-  Bus,
-  Car,
-  CarFront,
-  CarTaxiFront,
-  Footprints,
-  Bike,
-  Ship,
-  BedDouble,
-  Hotel,
-  House,
-  UtensilsCrossed,
-  Coffee,
-  CakeSlice,
-  Wine,
-  Landmark,
-  Ticket,
-  Mountain,
-  Sunset,
-  KeyRound,
-  ClipboardList,
-  AlarmClock,
-  CalendarCheck,
-  LogIn,
-  LogOut,
+export const CATEGORY_ICON: Record<CategoryKey, LucideIcon> = {
+  sight: Landmark,
+  outdoor: Mountain,
+  viewpoint: Sunset,
+  experience: Ticket,
+  food: UtensilsCrossed,
+  cafe: Coffee,
+  snack: CakeSlice,
+  bar: Wine,
+  hotel: Hotel,
+  homestay: House,
+  flight: Plane,
+  rail: TrainFront,
+  hsr: TrainFrontTunnel,
+  ferry: Ship,
+  drive: CarFront,
+  bus: Bus,
+  transit: TramFront,
+  logistics: ClipboardList,
 }
 
-export function iconFor(name: string): LucideIcon {
-  return REGISTRY[name] ?? MapPin
+export const TRANSPORT_ICON: Record<TransportMode, LucideIcon> = {
+  walk: Footprints,
+  drive: Car,
+  rideshare: CarTaxiFront,
+  rail: TrainFront,
+  hsr: TrainFrontTunnel,
+  bus: Bus,
+  monorail: TramFront,
+  streetcar: TramFront,
+  ferry: Ship,
+  flight: Plane,
+  bike: Bike,
 }

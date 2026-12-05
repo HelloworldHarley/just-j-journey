@@ -23,7 +23,7 @@ import {
   type ResolvedDetails,
 } from '@jjj/tripmd'
 import type { Favorites } from '../../data/useFavorites.ts'
-import { iconFor } from '../../lib/icons.tsx'
+import { TRANSPORT_ICON } from '../../lib/icons.tsx'
 import { CategoryChip, kindVars } from '../../components/CategoryChip.tsx'
 import { TransportTimeline } from './TransportTimeline.tsx'
 import { formatDurationZh, formatMinutes, shortDate } from '../../lib/format.ts'
@@ -355,7 +355,7 @@ function VariantList({ variants }: { variants: TripEvent['variants'] }) {
 function LegConnector({ row, places }: { row: LegRow; places: Map<string, Place> }) {
   const { leg, opening, slackMin } = row
   const t = TRANSPORTS[leg.mode]
-  const Icon = iconFor(t.icon)
+  const Icon = TRANSPORT_ICON[leg.mode]
   const to = leg.to ? places.get(leg.to) : undefined
   const from = leg.from ? places.get(leg.from) : undefined
   const conflict = isConflict(slackMin)

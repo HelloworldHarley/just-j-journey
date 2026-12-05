@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parse } from '../src/parse.ts'
+import { serialize } from '../src/serialize.ts'
 import { parseSpace } from '../src/space.ts'
 import { lex } from '../src/lexer.ts'
 import { toIcs } from '../src/ics.ts'
@@ -164,6 +165,13 @@ describe('枚举：全角、大小写、中文名都认，同一套口径', () =
     expect(parse(md).trip!.constraints.map((c) => c.kind)).toEqual(['deadline', 'checkin', 'arrive'])
   })
 
+  it('交通方式认 bullet（规范写的别名；曾只在类别里认，写在 to_next 里报错）', () => {
+    const md = doc(day1(event('A', 'time: "09:00"', 'category: sight', 'to_next: {mode: bullet, minutes: 90}'), event('B', 'time: "11:00"', 'category: sight')))
+    const { trip, diagnostics } = parse(md)
+    expect(diagnostics).toEqual([])
+    expect(trip!.days[0]!.legs[0]!.mode).toBe('hsr')
+  })
+
   it('visibility 认「公开」；hide 认「出发」', () => {
     expect(parse(doc(day1(event('A', 'time: "09:00"', 'category: sight')), 'visibility: 公开\n')).trip!.visibility).toBe('public')
     const t = parse(doc(journey('{mode: flight, hide: 出发}'))).trip!.journeys[0]!.transports[0]!
@@ -290,6 +298,18 @@ describe('D5 · warning 标记已废弃', () => {
     const ics = toIcs(parse(md).trip!)
     expect(ics).not.toContain('VALARM')
     expect(ics).not.toContain('⚠')
+  })
+})
+
+describe('地点的 tentative 已退役', () => {
+  const md = doc(['```trip-places', '- name: 甲', '  coord: 35, 135', '  tentative: true', '```', ''].join('\n') + day1(event('A', 'time: "09:00"', 'category: sight', 'place: 甲')))
+
+  it('提醒一句（不挡住行程）并说清待定该写在哪；往返不再写出它', () => {
+    const { trip, diagnostics } = parse(md)
+    expect(trip).not.toBeNull()
+    expect(find(diagnostics, '地点的 `tentative` 已退役')).toMatchObject({ severity: 'warning', line: lineOf(md, 'tentative') })
+    expect(find(diagnostics, '地点的 `tentative` 已退役')?.hint).toContain('flags: [tentative]')
+    expect(serialize(trip!)).not.toContain('tentative')
   })
 })
 

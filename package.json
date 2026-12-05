@@ -9,7 +9,6 @@
     "build": "pnpm --filter @jjj/web build",
     "build:public": "tsx tools/publish.ts",
     "showcase:refresh": "tsx tools/showcase.ts",
-    "preview": "pnpm --filter @jjj/web preview",
     "data:check": "tsx tools/check.ts",
     "check:built": "tsx tools/check-built.ts",
     "enrich": "tsx tools/enrich.ts",

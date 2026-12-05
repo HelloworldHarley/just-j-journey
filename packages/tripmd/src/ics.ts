@@ -74,11 +74,6 @@ function locationOf(place: Place | undefined): string | null {
   return place ? placeQuery(place) : null
 }
 
-interface Line {
-  key: string
-  value: string
-}
-
 function push(lines: string[], key: string, value: string): void {
   lines.push(fold(`${key}:${value}`))
 }
@@ -151,7 +146,7 @@ function eventBlock(
     push(L, `DTEND;TZID=${ctx.tz}`, localStamp(day.date, end))
   }
 
-  push(L, 'SUMMARY', esc(`${cat.zh === ev.title ? '' : ''}${ev.title}`))
+  push(L, 'SUMMARY', esc(ev.title))
   push(L, 'CATEGORIES', esc(cat.zh))
 
   const loc = locationOf(place)
@@ -160,7 +155,7 @@ function eventBlock(
     if (place?.coord) push(L, 'GEO', formatLatLng(place.coord, ';'))
   }
 
-  const desc = describeEvent(trip, day, ev, places)
+  const desc = describeEvent(day, ev, places)
   if (desc) push(L, 'DESCRIPTION', esc(desc))
 
   // 时间未定的时段事件也标为 TENTATIVE：日历 App 里写不出「下午」，只能显示为待定
@@ -190,7 +185,6 @@ function eventBlock(
  * 手机上点开一个日程就能看到全部决策依据，不用再切回网页。
  */
 function describeEvent(
-  trip: Trip,
   day: Day,
   ev: TripEvent,
   places: Map<string, Place>,
@@ -225,7 +219,6 @@ function describeEvent(
   }
 
   if (day.theme) parts.push(`— Day ${day.index}：${day.theme}`)
-  void trip
   return parts.join('\n\n')
 }
 
@@ -241,14 +234,14 @@ function constraintBlock(
   L.push('BEGIN:VEVENT')
   push(L, 'UID', `constraint-${index}@${trip.id}.jjj`)
   push(L, 'DTSTAMP', ctx.dtstamp)
-  push(L, `DTSTART;TZID=${ctx.tz}`, localStamp(c.date, c.minute))
-  push(L, `DTEND;TZID=${ctx.tz}`, localStamp(c.date, c.minute + POINT_MIN.constraint))
+  push(L, `DTSTART;TZID=${ctx.tz}`, localStamp(c.at.date, c.at.minute))
+  push(L, `DTEND;TZID=${ctx.tz}`, localStamp(c.at.date, c.at.minute + POINT_MIN.constraint))
   push(L, 'SUMMARY', esc(`⏱ ${c.label}`))
   push(L, 'CATEGORIES', esc(def.zh))
   push(L, 'STATUS', 'CONFIRMED')
   // 硬约束标为 OPAQUE 且置顶优先级 —— 它们是整趟行程唯一不可移动的东西
   push(L, 'PRIORITY', '1')
-  if (c.note) push(L, 'DESCRIPTION', esc(`${formatMinutes(c.minute)} ${c.label}\n\n${c.note}`))
+  if (c.note) push(L, 'DESCRIPTION', esc(`${formatMinutes(c.at.minute)} ${c.label}\n\n${c.note}`))
 
   if (ctx.deadlineReminder > 0) {
     L.push('BEGIN:VALARM')
@@ -276,4 +269,3 @@ function stripMd(md: string): string {
     .trim()
 }
 
-export type { Line }

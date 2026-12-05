@@ -88,7 +88,7 @@ export function lintDayOpening(bag: DiagnosticBag, flows: DayFlow[]): void {
 export function lintUnreferenced(
   bag: DiagnosticBag,
   blocks: { journeys: Trip['journeys']; stays: Trip['stays']; rentals: Trip['rentals'] },
-  referenced: ReadonlySet<string> | Map<string, unknown>,
+  referenced: ReadonlyMap<string, unknown>,
   lines: ReadonlyMap<string, number>,
 ): void {
   for (const list of [blocks.journeys, blocks.stays, blocks.rentals] as const) {

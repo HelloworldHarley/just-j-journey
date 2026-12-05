@@ -96,7 +96,6 @@
   --color-soft: var(--ink-soft);
   --color-graphite: var(--graphite);
   --color-fog: var(--fog);
-  --color-tight: var(--tight);
 
   /* Archivo 打头、CJK 落到系统栈 —— 拉丁字母走导视系统的骨架，中文零字体下载 */
   --font-display: 'Archivo Variable', -apple-system, 'PingFang SC', 'Hiragino Sans GB',
@@ -173,7 +172,6 @@ body {
  */
 .grp-card,
 .grp-chip,
-.grp-chip-outline,
 .cal-block,
 .cal-block-fuzzy {
   --grp-cur: light-dark(var(--grp, var(--fog)), var(--grp-dark, var(--fog)));
@@ -192,10 +190,6 @@ body {
 .grp-chip {
   background: var(--grp-cur);
   color: var(--grp-ink, var(--chip-ink));
-}
-.grp-chip-outline {
-  border: 1.5px solid color-mix(in srgb, var(--grp-cur) 55%, transparent);
-  color: var(--grp-cur);
 }
 
 /*

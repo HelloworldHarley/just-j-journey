@@ -1,7 +1,6 @@
-import { PERIOD_WINDOWS, type PeriodKey, type TimeKind } from '@jjj/schema'
+import type { Moment, PeriodKey, TimeKind } from '@jjj/schema'
 import { normalizeText } from './text.ts'
 import { resolvePeriod } from './vocab.ts'
-
 
 /** 地点名匹配键：归一化 + 小写 + 去掉分隔符差异 */
 export function placeKey(name: string): string {
@@ -65,6 +64,9 @@ export function freshEventId(dayIndex: number, derived: string, taken: Set<strin
 
 const eventIdOf = (dayIndex: number, key: string): string => stableId(`d${dayIndex}e`, key)
 
+/** 通勤段的 id：天号 + 两端（开场段的起点是「stay|住处」）—— 与事件 id 同一种派生，格式只在这里 */
+export const legIdOf = (dayIndex: number, key: string): string => stableId(`d${dayIndex}l`, key)
+
 /** 手写的事件 id：字母或数字开头，只用字母、数字、`-`、`_` —— 它会进收藏、日历 UID 和页面锚点 */
 export const EVENT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/
 
@@ -95,14 +97,8 @@ export function formatMinutes(min: number): string {
   return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`
 }
 
-/** 一个时刻：日期 + 当天第几分钟（住宿、租车的起止，硬约束） */
-export interface Moment {
-  date: string
-  minute: number
-}
-
-/** 先比日期再比分钟 —— 排序与「结束不早于开始」都用它 */
-export function compareMoment(a: Moment, b: Moment): number {
+/** 先比日期再比分钟（住宿、租车的起止，硬约束）—— 排序与「结束不早于开始」都用它 */
+export function compareMoment(a: Pick<Moment, 'date' | 'minute'>, b: Pick<Moment, 'date' | 'minute'>): number {
   return a.date.localeCompare(b.date) || a.minute - b.minute
 }
 
@@ -119,6 +115,20 @@ export type TimeParse =
   | { ok: false; message: string; hint?: string }
 
 const ALLDAY = /^(all[\s-]?day|allday|全天|整天)$/i
+
+/**
+ * 时段关键字落到的默认时间窗。
+ *
+ * 这些是「未定」而非「排定」—— UI 必须用斜纹块区分，
+ * 否则一个 afternoon 会被误读成真的从 13:00 排到 18:00。
+ */
+const PERIOD_WINDOWS: Record<PeriodKey, [number, number]> = {
+  morning: [8 * 60, 12 * 60],
+  afternoon: [13 * 60, 18 * 60],
+  evening: [18 * 60, 22 * 60],
+  night: [22 * 60, MIN_PER_DAY],
+}
+
 /** 区间的分隔符：时段 `18:25–18:55` 与金额 `$250–400` 共用一份 */
 export const RANGE_SEP = /\s*[-–—~～]\s*|\s+(?:至|到)\s+/
 

@@ -10,79 +10,32 @@
  * 收到五个之后，扫一眼颜色就知道「今天几件玩的、几顿饭、多少在赶路」。
  * 细分靠图标与两字类型标签承载，信息一点没丢。
  *
- * icon 存 lucide 图标名而非组件 —— 本包不依赖 React。
+ * 这里只有**键与中文名**：颜色、图标、地图深链参数是展示，住在网页层
+ * （apps/web 的 lib/colors.ts、icons.tsx、maplink.ts，都按键写全，加一个键那边不补就编译不过）；
+ * 「哪一族并进哪一组」这类规则在 @jjj/tripmd。
  */
 
+/** 构成占比的三分组：玩 / 吃 / 其他（住、行、事务并进其他） */
 export const GROUP_KEYS = ['play', 'food', 'other'] as const
 export type GroupKey = (typeof GROUP_KEYS)[number]
+
+export const GROUPS: Record<GroupKey, { zh: string }> = {
+  play: { zh: '玩' },
+  food: { zh: '吃' },
+  other: { zh: '其他' },
+}
 
 // ── 族：颜色与筛选的单位 ────────────────────────────────────────
 
 export const KIND_KEYS = ['play', 'food', 'stay', 'move', 'misc'] as const
 export type KindKey = (typeof KIND_KEYS)[number]
 
-export interface KindDef {
-  zh: string
-  hint: string
-  /**
-   * 前端注入的 CSS 变量名（配套还有 `-dark` 后缀）。
-   * null = 无色 —— 事务用透明底，不跟玩吃住行抢注意力。
-   * 玩/吃取自 GROUPS，住/行取自 ACCENTS，全部可被用户自定义覆盖。
-   */
-  cssVar: string | null
-}
-
-export const KINDS: Record<KindKey, KindDef> = {
-  play: { zh: '玩', hint: '你专程为它来的事', cssVar: '--g-play' },
-  food: { zh: '吃', hint: '一日三餐的骨架', cssVar: '--g-food' },
-  stay: { zh: '住', hint: '落脚的地方', cssVar: '--a-stay' },
-  move: { zh: '行', hint: '位移：航班 / 火车 / 自驾…', cssVar: '--a-move' },
-  misc: { zh: '事务', hint: '提还车、补货、寄存这类杂务', cssVar: null },
-}
-
-export interface GroupDef {
-  zh: string
-  /** 一句话说清这组是什么 */
-  hint: string
-  color: string
-  colorDark: string
-  /** solid = 实心圆片（重点）；outline = 描边圆片（退到背景） */
-  fill: 'solid' | 'outline'
-}
-
-/**
- * 默认配色。绿=玩、桃红=吃，跟 Google 地图的习惯对齐。
- *
- * 这是**默认值**，不是硬编码 —— 前端会把它注入成 CSS 变量，
- * 将来首页的设置面板只要覆盖变量即可换色，组件一行不用改。
- */
-export const GROUPS: Record<GroupKey, GroupDef> = {
-  play: {
-    zh: '玩',
-    hint: '你专程为它来的事',
-    // 彩度刻意提到与桃红相当（OKLCH C≈0.14 vs 0.19）。
-    // 更暗淡的绿在同尺寸下会显得比桃红「窄」—— 高彩度色块视觉上更占地方。
-    color: '#0E9160',
-    colorDark: '#4FC58C',
-    fill: 'solid',
-  },
-  food: {
-    zh: '吃',
-    hint: '一日三餐的骨架',
-    // 桃红而非橙红 —— 必须和「注意」的警告红（#C0392B）拉开，
-    // 否则一个粉圆片和一个红标签在小尺寸下会被读成同一类信号
-    color: '#D6407C',
-    colorDark: '#F58CB4',
-    fill: 'solid',
-  },
-  // 位移和杂务用描边而非实心 —— 它们是必要的，但不该跟"玩"抢注意力
-  other: {
-    zh: '其他',
-    hint: '位移与事务',
-    color: '#6B7684',
-    colorDark: '#9AA5B3',
-    fill: 'outline',
-  },
+export const KINDS: Record<KindKey, { zh: string }> = {
+  play: { zh: '玩' },
+  food: { zh: '吃' },
+  stay: { zh: '住' },
+  move: { zh: '行' },
+  misc: { zh: '事务' },
 }
 
 export const CATEGORY_KEYS = [
@@ -113,59 +66,30 @@ export const CATEGORY_KEYS = [
 
 export type CategoryKey = (typeof CATEGORY_KEYS)[number]
 
-export interface CategoryDef {
-  /** 两字类型标签，卡片第一行 [图标][类型][名称] 里的那个类型 */
-  zh: string
-  kind: KindKey
-  /** lucide-react 图标名，与类型一一对应 */
-  icon: string
-}
+/** 两字类型标签（卡片第一行 [图标][类型][名称] 里的那个类型）与所属的族 */
+export const CATEGORIES: Record<CategoryKey, { zh: string; kind: KindKey }> = {
+  sight: { zh: '景点', kind: 'play' },
+  outdoor: { zh: '户外', kind: 'play' },
+  viewpoint: { zh: '观景', kind: 'play' },
+  experience: { zh: '体验', kind: 'play' },
 
-export const CATEGORIES: Record<CategoryKey, CategoryDef> = {
-  sight: { zh: '景点', kind: 'play', icon: 'Landmark' },
-  outdoor: { zh: '户外', kind: 'play', icon: 'Mountain' },
-  viewpoint: { zh: '观景', kind: 'play', icon: 'Sunset' },
-  experience: { zh: '体验', kind: 'play', icon: 'Ticket' },
+  food: { zh: '餐厅', kind: 'food' },
+  cafe: { zh: '咖啡', kind: 'food' },
+  snack: { zh: '小吃', kind: 'food' },
+  bar: { zh: '酒吧', kind: 'food' },
 
-  food: { zh: '餐厅', kind: 'food', icon: 'UtensilsCrossed' },
-  cafe: { zh: '咖啡', kind: 'food', icon: 'Coffee' },
-  snack: { zh: '小吃', kind: 'food', icon: 'CakeSlice' },
-  bar: { zh: '酒吧', kind: 'food', icon: 'Wine' },
+  hotel: { zh: '酒店', kind: 'stay' },
+  homestay: { zh: '民宿', kind: 'stay' },
 
-  hotel: { zh: '酒店', kind: 'stay', icon: 'Hotel' },
-  homestay: { zh: '民宿', kind: 'stay', icon: 'House' },
+  flight: { zh: '航班', kind: 'move' },
+  rail: { zh: '火车', kind: 'move' },
+  hsr: { zh: '高铁', kind: 'move' },
+  ferry: { zh: '航运', kind: 'move' },
+  drive: { zh: '自驾', kind: 'move' },
+  bus: { zh: '巴士', kind: 'move' },
+  transit: { zh: '通勤', kind: 'move' },
 
-  flight: { zh: '航班', kind: 'move', icon: 'Plane' },
-  rail: { zh: '火车', kind: 'move', icon: 'TrainFront' },
-  hsr: { zh: '高铁', kind: 'move', icon: 'TrainFrontTunnel' },
-  ferry: { zh: '航运', kind: 'move', icon: 'Ship' },
-  drive: { zh: '自驾', kind: 'move', icon: 'CarFront' },
-  bus: { zh: '巴士', kind: 'move', icon: 'Bus' },
-  transit: { zh: '通勤', kind: 'move', icon: 'TramFront' },
-
-  logistics: { zh: '事务', kind: 'misc', icon: 'ClipboardList' },
-}
-
-/** 族 → 该族下的类型，给图例和筛选用 */
-export const CATEGORIES_BY_KIND: Record<KindKey, CategoryKey[]> = {
-  play: CATEGORY_KEYS.filter((k) => CATEGORIES[k].kind === 'play'),
-  food: CATEGORY_KEYS.filter((k) => CATEGORIES[k].kind === 'food'),
-  stay: CATEGORY_KEYS.filter((k) => CATEGORIES[k].kind === 'stay'),
-  move: CATEGORY_KEYS.filter((k) => CATEGORIES[k].kind === 'move'),
-  misc: CATEGORY_KEYS.filter((k) => CATEGORIES[k].kind === 'misc'),
-}
-
-export function kindOf(category: CategoryKey): KindKey {
-  return CATEGORIES[category].kind
-}
-
-/**
- * 族 → 三分组（玩/吃/其他）。预算聚合、首页竖条、日程轨这些
- * 「构成占比」视图仍用三分 —— 五种颜色的堆叠条反而读不出来。
- */
-export function groupKeyOf(category: CategoryKey): GroupKey {
-  const k = CATEGORIES[category].kind
-  return k === 'play' || k === 'food' ? k : 'other'
+  logistics: { zh: '事务', kind: 'misc' },
 }
 
 // ── 正交层：状态 ────────────────────────────────────────────────
@@ -181,12 +105,11 @@ export const FLAG_KEYS = ['tentative', 'optional', 'needs-booking'] as const
 
 export type FlagKey = (typeof FLAG_KEYS)[number]
 
-export const FLAGS: Record<FlagKey, { zh: string; hint: string }> = {
-  tentative: { zh: '待定', hint: '还没定下来' },
-  optional: { zh: '可砍', hint: '赶不上可砍' },
-  'needs-booking': { zh: '待订', hint: '出发前必办' },
+export const FLAGS: Record<FlagKey, { zh: string }> = {
+  tentative: { zh: '待定' },
+  optional: { zh: '可砍' },
+  'needs-booking': { zh: '待订' },
 }
-
 
 // ── 交通方式 ────────────────────────────────────────────────────
 
@@ -206,27 +129,19 @@ export const TRANSPORT_MODES = [
 
 export type TransportMode = (typeof TRANSPORT_MODES)[number]
 
-export interface TransportDef {
-  zh: string
-  icon: string
-  gmaps: 'walking' | 'driving' | 'transit' | 'bicycling'
-  apple: 'w' | 'd' | 'r'
+export const TRANSPORTS: Record<TransportMode, { zh: string }> = {
+  walk: { zh: '步行' },
+  drive: { zh: '自驾' },
+  rideshare: { zh: '打车' },
+  rail: { zh: '轨道' },
+  hsr: { zh: '高铁' },
+  bus: { zh: '公交' },
+  monorail: { zh: '单轨' },
+  streetcar: { zh: '电车' },
+  ferry: { zh: '轮渡' },
+  flight: { zh: '飞行' },
+  bike: { zh: '骑行' },
 }
-
-export const TRANSPORTS: Record<TransportMode, TransportDef> = {
-  walk: { zh: '步行', icon: 'Footprints', gmaps: 'walking', apple: 'w' },
-  drive: { zh: '自驾', icon: 'Car', gmaps: 'driving', apple: 'd' },
-  rideshare: { zh: '打车', icon: 'CarTaxiFront', gmaps: 'driving', apple: 'd' },
-  rail: { zh: '轨道', icon: 'TrainFront', gmaps: 'transit', apple: 'r' },
-  hsr: { zh: '高铁', icon: 'TrainFrontTunnel', gmaps: 'transit', apple: 'r' },
-  bus: { zh: '公交', icon: 'Bus', gmaps: 'transit', apple: 'r' },
-  monorail: { zh: '单轨', icon: 'TramFront', gmaps: 'transit', apple: 'r' },
-  streetcar: { zh: '电车', icon: 'TramFront', gmaps: 'transit', apple: 'r' },
-  ferry: { zh: '轮渡', icon: 'Ship', gmaps: 'transit', apple: 'r' },
-  flight: { zh: '飞行', icon: 'Plane', gmaps: 'transit', apple: 'r' },
-  bike: { zh: '骑行', icon: 'Bike', gmaps: 'bicycling', apple: 'w' },
-}
-
 
 // ── 硬约束 ──────────────────────────────────────────────────────
 
@@ -241,12 +156,12 @@ export const CONSTRAINT_KINDS = [
 
 export type ConstraintKind = (typeof CONSTRAINT_KINDS)[number]
 
-export const CONSTRAINTS: Record<ConstraintKind, { zh: string; icon: string }> = {
+export const CONSTRAINTS: Record<ConstraintKind, { zh: string }> = {
   // 抵达/离开与交通方式无关 —— 坐火车/自驾进城同样是 arrive
-  arrive: { zh: '抵达', icon: 'PlaneLanding' },
-  depart: { zh: '离开', icon: 'PlaneTakeoff' },
-  deadline: { zh: '截止', icon: 'AlarmClock' },
-  checkin: { zh: '入住', icon: 'LogIn' },
-  checkout: { zh: '退房', icon: 'LogOut' },
-  reservation: { zh: '预订', icon: 'CalendarCheck' },
+  arrive: { zh: '抵达' },
+  depart: { zh: '离开' },
+  deadline: { zh: '截止' },
+  checkin: { zh: '入住' },
+  checkout: { zh: '退房' },
+  reservation: { zh: '预订' },
 }

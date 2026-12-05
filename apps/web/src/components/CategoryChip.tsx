@@ -1,5 +1,6 @@
 import { CATEGORIES, KINDS, type CategoryKey, type KindKey } from '@jjj/schema'
-import { iconFor } from '../lib/icons.tsx'
+import { CATEGORY_ICON } from '../lib/icons.tsx'
+import { KIND_TOKEN, tokenVar } from '../lib/colors.ts'
 
 /**
  * 类型圆片：**族色**圆底 + **类型**图标。
@@ -22,9 +23,9 @@ export function CategoryChip({
 }) {
   const cat = CATEGORIES[category]
   const kind = KINDS[cat.kind]
-  const Icon = iconFor(cat.icon)
+  const Icon = CATEGORY_ICON[category]
 
-  if (!kind.cssVar) {
+  if (!KIND_TOKEN[cat.kind]) {
     // 事务：透明底，只有图标
     return (
       <span
@@ -62,8 +63,9 @@ export function CategoryChip({
  * 事务族没有族色：落到中性的 --fog（深浅两档都合适），实色底上的字改用墨色 —— 白字压在米灰上看不清。
  */
 export function kindVars(category: CategoryKey): React.CSSProperties {
-  const v = KINDS[CATEGORIES[category].kind].cssVar
-  if (!v) return { '--grp': 'var(--fog)', '--grp-dark': 'var(--fog)', '--grp-ink': 'var(--ink)' } as React.CSSProperties
+  const token = KIND_TOKEN[CATEGORIES[category].kind]
+  if (!token) return { '--grp': 'var(--fog)', '--grp-dark': 'var(--fog)', '--grp-ink': 'var(--ink)' } as React.CSSProperties
+  const v = tokenVar(token)
   return { '--grp': `var(${v})`, '--grp-dark': `var(${v}-dark)` } as React.CSSProperties
 }
 
@@ -72,5 +74,5 @@ export function kindVars(category: CategoryKey): React.CSSProperties {
  * 事务没有族色，退到「其他」组的灰 —— 预算条这类必须有颜色的地方用它
  */
 export function kindColor(kind: KindKey): string {
-  return KINDS[kind].cssVar ? `var(--t-${kind})` : 'var(--t-other)'
+  return `var(--t-${KIND_TOKEN[kind] ?? 'other'})`
 }

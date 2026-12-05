@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildBudget } from '../src/budget.ts'
+import { CATEGORIES, CATEGORY_KEYS } from '@jjj/schema'
+import { buildBudget, groupKeyOf } from '../src/budget.ts'
 import { parse } from '../src/parse.ts'
 import { edit } from './support/index.ts'
 
@@ -136,5 +137,17 @@ describe('主币种', () => {
   it('人数随模型给出（预算页说明里的「/人 已乘 N 人」）', () => {
     expect(buildBudget(parse(MD).trip!).travelers).toBe(1)
     expect(buildBudget(parse(edit(MD, 'currency: USD\n', 'currency: USD\ntravelers: 3\n')).trip!).travelers).toBe(3)
+  })
+})
+
+describe('groupKeyOf：族 → 构成占比的三分组', () => {
+  it('玩、吃各成一组，住、行、事务并进「其他」', () => {
+    for (const c of CATEGORY_KEYS) {
+      const kind = CATEGORIES[c].kind
+      expect(groupKeyOf(c)).toBe(kind === 'play' || kind === 'food' ? kind : 'other')
+    }
+    expect(groupKeyOf('cafe')).toBe('food')
+    expect(groupKeyOf('hotel')).toBe('other')
+    expect(groupKeyOf('logistics')).toBe('other')
   })
 })

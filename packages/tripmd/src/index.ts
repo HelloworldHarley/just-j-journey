@@ -1,76 +1,65 @@
+/**
+ * @jjj/tripmd 的入口：只列包外（网页、vite 插件、tools、datadir）真正用到的名字，逐个写出，不用 `export *`。
+ * 包内模块之间直接 import 源文件；测试也直接 import 源文件。新加一个对外用的名字，就在这里加一行 ——
+ * 入口上的每个名字都有包外的读者，读这份清单就知道这个包对外承诺了什么。
+ */
+
+// 读写 TripMD
 export { parse, type ParseResult } from './parse.ts'
 export { serialize } from './serialize.ts'
-export { applyPatch, type PatchResult } from './patch.ts'
+export { formatDiagnostics } from './diagnostics.ts'
+export { setFrontmatterScalar, setPlaceCoords } from './edits.ts'
+
+// 一份行程的派生量
 export { summarize, dayComposition } from './summary.ts'
+export { bookingState, BOOKING_LABEL, daySpan, eventGap, isAllDay, isPeriod, isPoint, isTimeRange, timeLabel, todoCount } from './event.ts'
+export { journeyMode, legsOf, missingCoords, nightsOf, resolveDetails, ticketOf, type ResolvedDetails } from './resolve.ts'
+export { timelineDates, dayOffsetOf } from './transport-dates.ts'
+export { buildBudget, groupKeyOf } from './budget.ts'
+export { toIcs } from './ics.ts'
+
+// 钱、时间、坐标的读法与写法
+export { CURRENCIES, CURRENCY_CODES, currencyName, formatMoney, isCurrencyCode, roundMoneyText, type CurrencyCode } from './cost.ts'
 export {
-  BOOKING_LABEL,
-  POINT_MIN,
-  bookingState,
-  daySpan,
-  eventGap,
-  isAllDay,
-  isFuzzyTime,
-  isPeriod,
-  isPoint,
-  isTentative,
-  isTimeRange,
-  timeLabel,
-  todoCount,
-  type BookingState,
-  type EventGap,
-} from './event.ts'
-export { buildBudget, type Budget, type BudgetItem } from './budget.ts'
+  addDays,
+  daysBetween,
+  formatDurationCompact,
+  formatDurationZh,
+  formatLatLng,
+  formatMinutes,
+  MIN_PER_DAY,
+  mondayIndex,
+  placeQuery,
+  WEEKDAY_ZH,
+} from './values.ts'
+
+// 路网缓存
 export {
-  CURRENCIES,
-  CURRENCY_CODES,
-  currencyName,
-  formatMoney,
-  isCurrencyCode,
-  roundMoneyText,
-  type CurrencyCode,
-} from './cost.ts'
-export {
-  adjacentLegs,
-  categoryOfMode,
-  detailIndex,
-  journeyMode,
-  legsOf,
-  missingCoords,
-  nightsOf,
-  referencedPlaceIds,
-  resolveDetails,
-  stayOfMorning,
-  ticketOf,
-  type DayLegs,
-  type DetailIndex,
-  type ResolvedDetails,
-} from './resolve.ts'
-export {
-  COORD_EPS,
-  ROUTE_PROFILE,
   decodePolyline,
   filterGeometry,
   mergeGeometry,
   routableLegs,
-  routeKey,
+  ROUTE_PROFILE,
   sameCoord,
   serializeGeometry,
-  type GeometryDoc,
   type GeometryRecord,
-  type MergeReport,
-  type RouteNeed,
 } from './geometry.ts'
-export { timelineDates, dayOffsetOf, type TimelineDates } from './transport-dates.ts'
+
+// 数据目录的布局与清单
 export {
-  DiagnosticBag,
-  formatDiagnostics,
-  suggest,
-  type Diagnostic,
-  type Severity,
-} from './diagnostics.ts'
-export { lex, proseOf, type Token } from './lexer.ts'
-export { toIcs, type IcsOptions } from './ics.ts'
-export * from './values.ts'
+  CALENDAR_FILE,
+  CALENDAR_INDEX_FILE,
+  GEOMETRY_FILE,
+  isSecretFeed,
+  MANIFEST_FILE,
+  PLAN_FILE,
+  planLabel,
+  secretFeedPath,
+  SITE_DATA_DIR,
+  SPACE_FILE,
+  tripFile,
+  type CalendarIndex,
+} from './layout.ts'
 export {
   buildManifest,
   devHomeEntries,
@@ -83,9 +72,7 @@ export {
   type Manifest,
   type ManifestEntry,
 } from './manifest.ts'
-export * from './layout.ts'
-export { isAbsoluteUrl, parseSpace, serializeSpace, spaceAssets, type SpaceParseResult } from './space.ts'
-export { blurCoord, hideReminders, isPrivatePlace, sanitize, type Sanitized, type Secret } from './sanitize.ts'
-export { publicNotices, publicPlan, type PublicPlan } from './public.ts'
-export { findLeaks, PROSE_FIELDS, scanForm, type Leak } from './leaks.ts'
-export { setFrontmatterScalar, setPlaceCoords, type PlaceCoord } from './edits.ts'
+export { isAbsoluteUrl, parseSpace, spaceAssets, type SpaceParseResult } from './space.ts'
+
+// 公开版
+export { publicNotices, publicPlan } from './public.ts'

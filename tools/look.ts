@@ -16,7 +16,7 @@
  *
  * dev 服务器带 HMR：起一次之后改代码浏览器自己刷，不用重跑；Ctrl+C 把起的服务器一起关掉。
  * 端口被占（另一个终端里跑着 pnpm dev）就自动往上找空的并提示 —— 完整版走奇数、公开版走偶数。
- * JJJ_DATA_DIR 照常生效（首页读的是那个目录的 manifest.json）。
+ * JJJ_DATA_DIR 照常生效（dev 首页的清单由插件扫那个目录现算）。
  *
  * 只看 dev。动了地图要验构建产物，走 `pnpm check:built`（dev 与产物解析 worker 的方式不同）。
  */
@@ -66,7 +66,7 @@ const open = !flag('--no-open')
 
 const routes = ['#/', ...(trip ? views.map((v) => `#/trip/${trip}/${v}`) : [])]
 if (views.length > 0 && !trip) {
-  console.log(yellow('数据目录里没有可读的 manifest.json —— 先跑 pnpm data:check，或用 --trip 指定；这次只开首页'))
+  console.log(yellow('数据目录里没有可开的行程 —— 用 --trip 指定；这次只开首页'))
 }
 
 // ── 起服务器 ──────────────────────────────────────────────────

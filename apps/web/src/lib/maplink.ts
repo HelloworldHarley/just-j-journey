@@ -1,4 +1,4 @@
-import { TRANSPORTS, type Place, type TransportMode } from '@jjj/schema'
+import type { Place, TransportMode } from '@jjj/schema'
 import { formatLatLng, placeQuery } from '@jjj/tripmd'
 
 /**
@@ -73,13 +73,32 @@ export function placeUrl(place: Place, provider: MapProvider): string {
   return `https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query: q })}`
 }
 
+/**
+ * 每种交通方式在两家地图导航里对应的出行方式参数（Google 的 travelmode、Apple 的 dirflg）。
+ * 按键写全：schema 加一种交通方式，这里不补就编译不过
+ */
+const TRAVEL_MODE: Record<TransportMode, { gmaps: 'walking' | 'driving' | 'transit' | 'bicycling'; apple: 'w' | 'd' | 'r' }> = {
+  walk: { gmaps: 'walking', apple: 'w' },
+  drive: { gmaps: 'driving', apple: 'd' },
+  rideshare: { gmaps: 'driving', apple: 'd' },
+  rail: { gmaps: 'transit', apple: 'r' },
+  hsr: { gmaps: 'transit', apple: 'r' },
+  bus: { gmaps: 'transit', apple: 'r' },
+  monorail: { gmaps: 'transit', apple: 'r' },
+  streetcar: { gmaps: 'transit', apple: 'r' },
+  ferry: { gmaps: 'transit', apple: 'r' },
+  flight: { gmaps: 'transit', apple: 'r' },
+  // Apple 没有骑行这一档，退到步行
+  bike: { gmaps: 'bicycling', apple: 'w' },
+}
+
 export function directionsUrl(
   from: Place | null,
   to: Place,
   mode: TransportMode,
   provider: MapProvider,
 ): string {
-  const t = TRANSPORTS[mode]
+  const t = TRAVEL_MODE[mode]
   if (provider === 'apple') {
     const p = new URLSearchParams({ daddr: placeQuery(to), dirflg: t.apple })
     if (to.coord) p.set('ll', formatLatLng(to.coord, ','))

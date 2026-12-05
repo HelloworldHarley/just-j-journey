@@ -69,7 +69,7 @@ export function computeWeekAxis(days: Day[]): WeekAxis {
       from = to - MIN_SPAN_MIN
     }
   }
-  return { from, to: Math.max(to, from + 60) }
+  return { from, to }
 }
 
 /** 一小时在屏幕上的高度。周视图唯一按时长成比例的换算基准。 */
@@ -80,7 +80,7 @@ export const PX_PER_HOUR = 56
  */
 export const POINT_H = 18
 /** POINT_H 换算成分钟 —— 分道时按屏幕上真正占的高度算，而不是名义时长 0 */
-export const POINT_MIN = Math.round((POINT_H / PX_PER_HOUR) * 60)
+export const POINT_SPAN_MIN = Math.round((POINT_H / PX_PER_HOUR) * 60)
 
 /** 列头（Day N + 日期）的高度；左侧刻度栏顶上留同样高的空 */
 export const HEADER_H = 46
@@ -106,7 +106,7 @@ export function hourTicks(axis: WeekAxis): number[] {
 
 /** 事件在分道计算里的视觉占位区间 —— 时间点事件按 POINT_H 折算的分钟数占位 */
 export function visualSpan(e: { startMin: number; endMin: number }): { from: number; to: number } {
-  return { from: e.startMin, to: Math.max(e.endMin, e.startMin + POINT_MIN) }
+  return { from: e.startMin, to: Math.max(e.endMin, e.startMin + POINT_SPAN_MIN) }
 }
 
 /** 撞在一起的事件并排摊开时，第 lane/n 道的横向位置（百分比，不含缝隙修正） */

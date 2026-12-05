@@ -16,7 +16,6 @@ import {
   type RecordSpec,
   type Values,
 } from './read.ts'
-import { flowMap, scalar } from './serialize.ts'
 
 /**
  * space.md 的解析与序列化 —— 与 plan.md 同一套 lexer / 诊断 / YAML 零件，
@@ -142,22 +141,4 @@ export function spaceAssets(space: Space): string[] {
   return [space.avatar, ...space.tips.map((t) => t.image)]
     .filter((f): f is string => Boolean(f))
     .filter((f) => !isAbsoluteUrl(f))
-}
-
-/** Space → 规范 space.md。与 serialize(trip) 同一条性质：语义幂等、二次往返字节稳定 */
-export function serializeSpace(space: Space): string {
-  const L = ['---', `name: ${scalar(space.name)}`]
-  if (space.handle) L.push(`handle: ${scalar(space.handle)}`)
-  if (space.avatar) L.push(`avatar: ${scalar(space.avatar)}`)
-  if (space.bio) L.push(`bio: ${scalar(space.bio)}`)
-  if (space.links.length > 0) {
-    L.push('links:')
-    for (const l of space.links) L.push(`  - ${flowMap([['label', l.label], ['url', l.url]])}`)
-  }
-  if (space.tips.length > 0) {
-    L.push('tips:')
-    for (const t of space.tips) L.push(`  - ${flowMap([['label', t.label], ['image', t.image], ['url', t.url]])}`)
-  }
-  L.push('---')
-  return L.join('\n') + '\n' + (space.markdown ? `\n${space.markdown}\n` : '')
 }

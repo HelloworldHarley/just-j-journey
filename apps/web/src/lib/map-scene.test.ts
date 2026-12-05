@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Day, Leg, Place, Trip, TripEvent } from '@jjj/schema'
 import { decodePolyline } from '@jjj/tripmd'
 import { makeDay, makeEvent, makeLeg, makePlace, makeTrip } from '@jjj/tripmd/test-support'
+import { dayColor } from './colors.ts'
 import {
   cardFocusOffset,
   dashCasing,
@@ -21,7 +22,7 @@ const place = (id: string, coord: [number, number] | null): Place => makePlace({
 const ev = (id: string, placeId: string | null): TripEvent => makeEvent({ id, placeId })
 
 const day = (index: number, events: TripEvent[], legs: Leg[] = []): Day =>
-  makeDay({ index, date: `2026-10-0${index}`, color: `#c${index}`, events, legs })
+  makeDay({ index, date: `2026-10-0${index}`, events, legs })
 
 const trip = (days: Day[], places: Place[], over: Partial<Trip> = {}): Trip => makeTrip({ days, places, ...over })
 
@@ -38,16 +39,25 @@ const UW: [number, number] = [-122.3, 47.65]
 const RAINIER: [number, number] = [-121.7, 46.9]
 
 describe('dayPaths', () => {
-  it('按事件顺序取有坐标地点，读 day.color 不重新推导', () => {
+  it('按事件顺序取有坐标地点', () => {
     const t = trip(
       [day(1, [ev('e1', 'a'), ev('e2', 'b')])],
       [place('a', SEA), place('b', UW)],
     )
     const [p] = dayPaths(t)
-    expect(p!.color).toBe('#c1')
+    expect(p!.color).toBe(dayColor(1))
     expect(p!.stops.map((s) => s.placeId)).toEqual(['a', 'b'])
     expect(p!.stops.map((s) => s.seq)).toEqual([1, 2])
     expect(segCoords(p!)).toEqual([[SEA, UW]])
+  })
+
+  it('颜色按天号取色环，不按数组下标 —— Day 2 写在 Day 1 前面也不会换色', () => {
+    // 曾按 forEach 的下标取色，Day 1 拿到第 2 个色
+    const t = trip([day(2, [ev('e2', 'b')]), day(1, [ev('e1', 'a')])], [place('a', SEA), place('b', UW)])
+    const byDay = new Map(dayPaths(t).map((p) => [p.dayIndex, p.color]))
+    expect(byDay.get(1)).toBe(dayColor(1))
+    expect(byDay.get(2)).toBe(dayColor(2))
+    expect(dayColor(1)).not.toBe(dayColor(2))
   })
 
   it('无坐标地点跳过且不断链', () => {

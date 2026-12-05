@@ -6,7 +6,7 @@ import {
   weekPageDays,
   weekPageOf,
   POINT_H,
-  POINT_MIN,
+  POINT_SPAN_MIN,
   PX_PER_HOUR,
   axisHeightPx,
   computeWeekAxis,
@@ -174,8 +174,8 @@ describe('像素换算层', () => {
 
   it('时间点事件按 POINT_H 折算的分钟数占道 —— 不占道会被邻块盖住', () => {
     const span = visualSpan({ startMin: 600, endMin: 600 })
-    expect(span.to - span.from).toBe(POINT_MIN)
-    expect(POINT_MIN).toBe(Math.round((POINT_H / PX_PER_HOUR) * 60))
+    expect(span.to - span.from).toBe(POINT_SPAN_MIN)
+    expect(POINT_SPAN_MIN).toBe(Math.round((POINT_H / PX_PER_HOUR) * 60))
   })
 
   it('并排分道的横向位置', () => {

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { TRANSPORTS, type Day, type Rental, type Stay, type TransportMode, type Trip } from '@jjj/schema'
+import type { Day, Rental, Stay, TransportMode, Trip } from '@jjj/schema'
 import { WEEKDAY_ZH, buildBudget, dayComposition, journeyMode, resolveDetails, ticketOf, todoCount } from '@jjj/tripmd'
 import {
   MONTH_CELL,
@@ -17,7 +17,7 @@ import { formatMoney } from '../../lib/format.ts'
 import { useBudgetCurrency } from '../../lib/settings.ts'
 import { CompositionBar } from '../../components/CompositionBar.tsx'
 import { TodoBadge } from '../../components/TodoBadge.tsx'
-import { iconFor } from '../../lib/icons.tsx'
+import { TRANSPORT_ICON } from '../../lib/icons.tsx'
 
 /**
  * 月视图 —— 回答「这趟旅行长什么样」：哪几天在哪、有没有车、哪天满哪天松。
@@ -198,7 +198,7 @@ function Cell({
   // 全局唯一表示「你得做点什么」的数字，和首页卡片上那个是同一个口径
   // 待订数是作者的待办；公开版的数据里没有 needs-booking（sanitize 去掉了），自然是 0
   const todo = day ? todoCount(day.events) : 0
-  const TransferIcon = transfer ? iconFor(TRANSPORTS[transfer.mode].icon) : null
+  const TransferIcon = transfer ? TRANSPORT_ICON[transfer.mode] : null
 
   return (
     <button

@@ -11,12 +11,8 @@ import {
   setPaletteColor,
   type PaletteRow,
 } from '../../lib/palette.ts'
-import {
-  updateSettings,
-  useSettings,
-  type PaletteToken,
-  type ThemeMode,
-} from '../../lib/settings.ts'
+import { updateSettings, useSettings, type ThemeMode } from '../../lib/settings.ts'
+import type { PaletteToken } from '../../lib/colors.ts'
 import { Sheet } from './Sheet.tsx'
 
 /**

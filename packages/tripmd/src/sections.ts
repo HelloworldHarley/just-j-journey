@@ -37,7 +37,6 @@ export interface RawDay {
   index: number
   /** 标题上写的日期；写了但不存在时 iso 为 null（见 values.ts 的 headingDate） */
   date: { written: string; iso: string | null } | null
-  headingText: string
   meta: MetaBlock | null
   intro: string
   events: RawEvent[]
@@ -239,7 +238,6 @@ export function scanSections(bag: DiagnosticBag, tokens: Token[]): ScanResult {
           line: t.line,
           index: idx,
           date: headingDate(t.text),
-          headingText: t.text,
           meta: null,
           intro: '',
           events: [],

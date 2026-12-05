@@ -1,4 +1,4 @@
-import { dayColor, type Day, type Leg, type Stay, type TripEvent } from '@jjj/schema'
+import type { Day, Leg, Stay, TripEvent } from '@jjj/schema'
 import { suggest } from './diagnostics.ts'
 import {
   clock,
@@ -23,7 +23,7 @@ import { costOf, type ParseCtx, type PlaceResolver } from './blocks.ts'
 import { splitBody, type RawDay } from './sections.ts'
 import { bookingConflict } from './event.ts'
 import { opensAtStay, stayOfMorning } from './resolve.ts'
-import { addDays, daysBetween, derivedEventIds, isIsoDate, stableId, weekdayOf } from './values.ts'
+import { addDays, daysBetween, derivedEventIds, isIsoDate, legIdOf, weekdayOf } from './values.ts'
 import { BOOKING_STATUS, CATEGORY, FLAG, TRANSPORT_MODE } from './vocab.ts'
 
 /**
@@ -293,7 +293,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
         )
       } else if (flow.mode) {
         legs.push({
-          id: stableId(`d${rd.index}l`, `stay|${first.id}`),
+          id: legIdOf(rd.index, `stay|${first.id}`),
           afterEventId: null,
           from: stay.placeId,
           to: first.placeId,
@@ -319,7 +319,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
       if (!p.flow.mode) continue
 
       legs.push({
-        id: stableId(`d${rd.index}l`, `${from.id}|${to.id}`),
+        id: legIdOf(rd.index, `${from.id}|${to.id}`),
         afterEventId: from.id,
         from: from.placeId,
         to: to.placeId,
@@ -336,7 +336,6 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
       theme: dv.theme,
       // 用 day.index 而非书写顺序 —— serialize 总按日期排序输出，
       // 若源文件里 Day 2 写在 Day 1 前面，取书写顺序会让往返前后颜色互换，破坏语义幂等
-      color: dayColor(rd.index),
       sunrise: dv.sunrise,
       sunset: dv.sunset,
       intro: rd.intro,

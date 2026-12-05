@@ -4,7 +4,8 @@ import tailwindcss from '@tailwindcss/vite'
 import { dataPlugin } from './vite/data-plugin.ts'
 import { DEV_PORT, devHost } from './vite/dev-server.ts'
 
-// GitHub Pages 项目页挂在 /<repo>/ 子路径下，CI 里用 `vite build --base=/<repo>/` 覆盖。
+// GitHub Pages 项目页挂在 /<repo>/ 子路径下，CI 里用 `pnpm build:public --base=/<repo>/` 覆盖
+// （tools/lib/build.ts 是唯一的 vite build 调用）；数据仓库发 Cloudflare 的两份产物都挂根路径。
 // 数据加载（MarkdownTripRepository）跟着 import.meta.env.BASE_URL 走，
 // 路由是 HashRouter —— 静态托管零 rewrite 配置。
 // 数据从哪来、公开版 dev 怎么抹、首页开关怎么写回：全在 vite/data-plugin.ts。

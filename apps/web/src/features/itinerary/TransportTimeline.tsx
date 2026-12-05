@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import { Armchair, ArrowLeftRight, Luggage } from 'lucide-react'
-import { TRANSPORTS, type Transport, type TransportMode } from '@jjj/schema'
-import { iconFor } from '../../lib/icons.tsx'
+import type { Transport, TransportMode } from '@jjj/schema'
+import { TRANSPORT_ICON } from '../../lib/icons.tsx'
 import { timelineDates } from '@jjj/tripmd'
 import { formatDurationCompact, roundMoneyText } from '../../lib/format.ts'
 import { ticketSegments } from '../../lib/segment-durations.ts'
@@ -74,7 +74,7 @@ export function TransportTimeline({
 
 function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
   const slots = MODE_SLOTS[flight.mode]
-  const ModeIcon = iconFor(TRANSPORTS[flight.mode].icon)
+  const ModeIcon = TRANSPORT_ICON[flight.mode]
   // 舱位行：直飞一行（顶层班次/客舱/座位），中转每段一行（legs，缺的客舱/座位从顶层兜底）
   const cabinRows =
     flight.legs.length > 0

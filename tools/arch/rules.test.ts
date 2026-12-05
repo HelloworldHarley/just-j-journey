@@ -147,6 +147,23 @@ const LOCKS: Lock[] = [
     home: ['packages/tripmd/src/values.ts'],
   },
   {
+    rule: '通勤段 id 的格式只在一处（legIdOf，与事件 id 同在 values.ts）',
+    pattern: /`d\$\{[^`]*\}l`/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/values.ts'],
+  },
+  {
+    rule: '本地存储的键名只在这几处定义（视图状态的键全在 settings.ts 的 VIEW_KEYS）',
+    pattern: /['"`]jjj:/,
+    scope: ['apps/web/src'],
+    home: [
+      'apps/web/src/lib/settings.ts',
+      'apps/web/src/data/useFavorites.ts',
+      'apps/web/src/data/useTripOverrides.ts',
+      'apps/web/src/lib/reload.ts',
+    ],
+  },
+  {
     rule: '币种只有一张表（代码、符号、中文名都从 CURRENCIES 取）',
     pattern: /\b(USD|JPY|CNY|EUR|GBP|KRW)\b|[￥¥€£₩]/,
     scope: ALL_CODE,
@@ -243,16 +260,16 @@ const LOCKS: Lock[] = [
     home: ['packages/tripmd/src/lexer.ts'],
   },
   {
-    rule: '网页里的颜色值只在两处：设置面板的标准色板、地图上不随主题变的那几种（其余一律走 CSS 变量）',
+    rule: '颜色值只在两处：网页层的出厂配色 colors.ts、设置面板的标准色板（schema 与 tripmd 不碰颜色，其余一律走 CSS 变量）',
     pattern: /#[0-9a-fA-F]{6}\b/,
-    scope: ['apps/web/src'],
-    home: ['apps/web/src/features/trip-list/SettingsSheet.tsx', 'apps/web/src/lib/map-scene.ts'],
+    scope: ALL_CODE,
+    home: ['apps/web/src/features/trip-list/SettingsSheet.tsx', 'apps/web/src/lib/colors.ts'],
   },
   {
-    rule: '类别 → 颜色只经 kindVars / kindColor（设置面板的配色行按同一张族表判谁有颜色）',
-    pattern: /\.cssVar\b/,
-    scope: ['apps/web/src'],
-    home: ['apps/web/src/components/CategoryChip.tsx', 'apps/web/src/lib/palette.ts'],
+    rule: '类别 → 颜色只经 kindVars / kindColor（设置面板的配色行按同一张族 → 令牌表判谁有颜色）',
+    pattern: /\bKIND_TOKEN\b/,
+    scope: ALL_CODE,
+    home: ['apps/web/src/components/CategoryChip.tsx', 'apps/web/src/lib/colors.ts', 'apps/web/src/lib/palette.ts'],
   },
   {
     rule: '天的标签（Day N / DN）只在 dayLabel 拼',
@@ -306,6 +323,18 @@ const LOCKS: Lock[] = [
     rule: '切天 / 切动线画法只看图层在不在，不问 isStyleLoaded（瓦片加载时它报 false，会吞掉操作）',
     pattern: /\.isStyleLoaded\(/,
     scope: ['apps/web/src'],
+    home: [],
+  },
+  {
+    rule: '包入口逐个列出对外的名字，不用 export *（入口上每个名字都有包外的读者）',
+    pattern: /export\s*\*/,
+    scope: ['packages'],
+    home: [],
+  },
+  {
+    rule: 'schema 只有形状、枚举键与中文名，不写函数（规则在 tripmd，展示在网页层）',
+    pattern: /\bfunction\b/,
+    scope: ['packages/schema/src'],
     home: [],
   },
   {

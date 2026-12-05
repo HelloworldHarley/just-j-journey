@@ -37,5 +37,4 @@ export const SpaceSchema = z.object({
 })
 
 export type Space = z.infer<typeof SpaceSchema>
-export type SpaceLink = z.infer<typeof SpaceLinkSchema>
 export type SpaceTip = z.infer<typeof SpaceTipSchema>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAbsoluteUrl, parseSpace, serializeSpace, spaceAssets } from '../src/space.ts'
+import { isAbsoluteUrl, parseSpace, spaceAssets } from '../src/space.ts'
 
 const FULL = `---
 name: 示例
@@ -77,13 +77,6 @@ describe('parseSpace', () => {
     ])
     expect(diagnostics.filter((d) => d.message.includes('相对路径'))).toHaveLength(3)
     expect(parseSpace('---\nname: A\navatar: ../me.png\n---\n').space?.avatar).toBeUndefined()
-  })
-
-  it('roundtrip：parse ∘ serialize ∘ parse = parse', () => {
-    const once = parseSpace(FULL).space!
-    const md2 = serializeSpace(once)
-    expect(parseSpace(md2).space).toEqual(once)
-    expect(serializeSpace(parseSpace(md2).space!)).toBe(md2)
   })
 })
 
