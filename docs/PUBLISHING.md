@@ -1,8 +1,8 @@
 # 发布：个人空间与公开分享
 
 工具（这个仓库）、你的私人数据、给别人看的公开数据是三个面。这份文档讲怎么把它们切开发布：
-两份产物各发到一个 Cloudflare Pages 项目 —— 公开版谁都能看，完整版用 Cloudflare Access 挡在前面。
-设计与每一处偏差的理由见 `docs/superpowers/specs/2026-09-09-personal-space-sharing-design.md`。
+私人数据放在一个私有的数据仓库里，推一次就构建出两份产物，各发到一个 Cloudflare Pages 项目 ——
+公开版谁都能看，完整版用 Cloudflare Access 挡在前面。
 
 ## 一、三个面
 
@@ -13,20 +13,21 @@
 | 公开站 | Cloudflare Pages（项目 A，不挂 Access） | `visibility: public` 的行程，**过 sanitize** | 所有人 |
 | 完整站 | Cloudflare Pages（项目 B）+ Access | 全部行程，不抹 | Access 名单里的邮箱 |
 
-数据仓库不含代码：工作流每次拉工具仓库的一个 tag 来构建，升级工具 = 改一行 tag。
-**升级前先看工具的更新里有没有改抹除规则**：比如长途的 `hide` 字段 —— 新版工具里没写 `hide` 就是两端公开，所以要先在数据里给去程、返程写好 `hide`、推上去，再改 tag。顺序反了，中间那次构建会把家门口的机场发出去。旧版工具遇到不认识的字段只会警告，所以先写数据总是安全的。
+数据仓库不含代码：工作流每次拉工具仓库的一个 tag 来构建，升级工具 = 改一行 tag（见第六节）。
 两个 Pages 项目都是 wrangler **直传**，Cloudflare 只拿产物、拿不到源文件，数据仓库保持私有。
-GitHub Pages 不参与：Free 账号只能给**公开**仓库开 Pages，而数据仓库里是完整版行程 —— 不能为了 Pages 把它改公开。
-工具仓库自己的 GitHub Pages 发演示站：第 4 步之后部署的是**公开版**产物，内容是 `showcase-seattle-2026-10`。用完整版界面画一份抹过的行程会满屏「待填」，所以演示站必须是公开版。
+GitHub Pages 不参与：免费账号只能给**公开**仓库开 Pages，而数据仓库里是完整版行程 —— 不能为了 Pages 把它改公开。
+工具仓库自己的 GitHub Pages 发的是演示站：**公开版**产物，内容是 `showcase-seattle-2026-10`。用完整版界面画一份抹过的行程会满屏「待填」，所以演示站必须是公开版。
 
 ## 二、本地怎么跑
 
+下面假设数据仓库与工具仓库并排放、行程在它的 `trips/` 下（`D=../<数据仓库>/trips`）：
+
 ```bash
-JJJ_DATA_DIR=../just-j-journey-personal-space/trips pnpm look --both          # 完整版 + 公开版并排开在 Chrome 里（dev，HMR；公开版那份逐请求现抹、只列 public 行程，看到的就是要发出去的）
-JJJ_DATA_DIR=../just-j-journey-personal-space/trips pnpm data:check           # 校验 plan.md / space.md，刷新 manifest.json，生成 calendar.ics
-JJJ_DATA_DIR=../just-j-journey-personal-space/trips pnpm build                # 完整版 → apps/web/dist
-JJJ_DATA_DIR=../just-j-journey-personal-space/trips pnpm build:public         # 公开版 → apps/web/dist-public；暂存目录 apps/web/.public-data 可直接翻
-JJJ_DATA_DIR=../just-j-journey-personal-space/trips pnpm check:built --public # 公开版产物的地图关口（故意用子路径 base 重放 worker 的历史坑；Cloudflare 上挂根路径，更简单）
+JJJ_DATA_DIR=$D pnpm look --both          # 完整版 + 公开版并排开在 Chrome 里（dev，HMR；公开版那份逐请求现抹、只列 public 行程，看到的就是要发出去的）
+JJJ_DATA_DIR=$D pnpm data:check           # 校验 plan.md / space.md，刷新 manifest.json，生成 calendar.ics
+JJJ_DATA_DIR=$D pnpm build                # 完整版 → apps/web/dist
+JJJ_DATA_DIR=$D pnpm build:public         # 公开版 → apps/web/dist-public；暂存目录 apps/web/.public-data 可直接翻
+JJJ_DATA_DIR=$D pnpm check:built --public # 公开版产物的地图关口（故意用子路径 base 重放 worker 的历史坑；Cloudflare 上挂根路径，更简单）
 ```
 
 不设 `JJJ_DATA_DIR` 就用仓库自带的 `apps/web/public/data`。`pnpm enrich <dir>` 也读它。
@@ -58,11 +59,11 @@ frontmatter 一行：`visibility: public` 进公开版（抹过）；`private` �
 
 ## 三、抹除规则速查
 
-规则是 `packages/tripmd/src/sanitize.ts` 里的一张逐字段策略表：每个字段写明公开、拿掉还是改写，schema 新加的字段不写规则就编译不过。拿掉的敏感值同时进黑名单，构建时去扫公开版（见下一节）。正文（标题、摘要、全文、变体、附录）一字不动。
+规则是 `packages/tripmd/src/sanitize.ts` 里的一张逐字段策略表：每个字段写明公开、拿掉还是改写，schema 新加的字段不写规则就编译不过。拿掉的敏感值同时进黑名单，构建时去扫公开版（见下一节）。正文（标题、摘要、全文、变体、附录）原样公开 —— 只有两个例外，都在下表里：接驳卡的正文清掉，每个事件的预订信息拿掉。
 
 | 块 | 规则 |
 |---|---|
-| 长途 `trip-transports` | **家门口那端由你写明**：每条交通加 `hide: from`（去程）/ `hide: to`（返程）/ `hide: [from, to]`，被藏那端的地点、时刻、日期都不发，地点进黑名单。**没写就两端都发** —— 工具不猜哪端是家（旅伴晚一天到、单程、往返写成一条，猜错的都是家门口的机场）。出发日不是事件那天时（夜行车）照写 `dep_date`，免得公开版先到后发。没被任何事件引用的长途整条不发。承运、班次、舱位、座位、行李、退改、中转、分段、备注全抹。**钱**：行程中间的长途（没写 `hide` 的）票价与 `cost` 照发，那是照着走一遍的人也要花的；带 `hide` 的去程、返程不发，从哪出发、买的什么票每个人都不一样 |
+| 长途 `trip-transports` | **家门口那端由你写明**：每条交通加 `hide: from`（去程）/ `hide: to`（返程）/ `hide: [from, to]`，被藏那端的地点、时刻、日期都不发，地点进黑名单。**没写就两端都发** —— 工具不猜哪端是家（旅伴晚一天到、单程、往返写成一条，猜错的都是家门口的机场）。出发日不是事件那天时（夜行车）照写 `dep_date`，免得公开版先到后发。没被任何事件引用的长途整条不发。承运、班次、舱位、座位、行李、退改、全程时长、中转、分段、备注全抹。**钱**：行程中间的长途（没写 `hide` 的）票价与 `cost` 照发，那是照着走一遍的人也要花的；带 `hide` 的去程、返程不发，从哪出发、买的什么票每个人都不一样 |
 | 住宿 `trip-stays` / 租车 `trip-rentals` | 原样公开，**包括 `cost`**（真实成本，读者照着订也是这个价）；只有指向民宿的那条住宿抹 `note`（入住说明、门锁密码最常写在那里） |
 | 地点 `trip-places` | `category: homestay` 坐标四舍五入到两位小数（约 1 公里），删 `en` / `note` / `url` / `gmaps_place_id`（任何一个都能反查到门口）；其他类别是公开商业地址，原样。没被任何事件、通勤、住宿、租车引用的地点不发 |
 | 进出民宿的路 | 一端是民宿的 `to_next` / `from_stay` 去掉时长、距离与说明 —— 「开 90 分钟到某景点」会把模糊过的位置算回来 |
@@ -83,7 +84,7 @@ frontmatter 一行：`visibility: public` 进公开版（抹过）；`private` �
 
 ### 扫描器看不到的东西
 
-抹净断言的黑名单就是策略表拿掉的那些值（去程返程的票价与金额、班次、座位、预订备注、长途备注、被藏的那端、民宿的 en / note / 坐标、硬约束）。比对前统一大小写、全角半角与空白，复合班次逐段拆开，数字按边界匹配；id、日期时刻、时区这些不是你写的字不扫。只有**够特异**的值在结构字段里命中才挡构建（带数字的编号、够长的文字、金额原文、精确坐标）；「SEA」「上海」这种短词、金额里抠出来的裸数字只提醒 —— 它们撞上别的名字、当场的套餐价很正常。只写在正文里的东西 —— 确认号、门牌、私人备注 —— 它不知道，也不会抹。事件的 `notes` / 正文、住宿租车的 `note`（民宿那条除外）/ `refund`、`Journey.what`、附录正文都原样进公开版。
+抹净断言的黑名单就是策略表拿掉的那些值（去程返程的票价与金额、班次、座位、预订备注、长途备注、被藏的那端、民宿的 en / note / 坐标、硬约束）。比对前统一大小写、全角半角与空白，复合班次逐段拆开，数字按边界匹配；id、日期时刻、时区这些不是你写的字不扫。只有**够特异**的值在结构字段里命中才挡构建（带数字的编号、够长的文字、金额原文、精确坐标）；「SEA」「上海」这种短词、金额里抠出来的裸数字只提醒 —— 它们撞上别的名字、当场的套餐价很正常。只写在正文里的东西 —— 确认号、门牌、私人备注 —— 它不知道，也不会抹。事件的 `notes` / 正文（接驳卡除外）、住宿租车的 `note`（民宿那条除外）/ `refund`、`Journey.what`、附录正文都原样进公开版。
 
 **把确认号、门牌这类东西写进这些地方，公开版就有。** 发布前 `grep -n '确认号\|门牌' apps/web/.public-data/<id>/plan.md` 一遍是值得的。
 
@@ -91,76 +92,50 @@ frontmatter 一行：`visibility: public` 进公开版（抹过）；`private` �
 
 `pnpm look --public` 走的是和 `build:public` **同一条**规则链（抹除 → 再解析 → 抹净断言），只答构建会落盘的那几种文件，其余 404；构建会失败的行程在 dev 里回 500 —— dev 里看着对的，发出去就是对的。
 
-## 四、建数据仓库（迁移第 2 步）
+## 四、建数据仓库
 
-数据仓库是 `HelloworldHarley/just-j-journey-personal-space`（私有），本地目录 `projects/just-j-journey-personal-space/`，和工具仓库并排。`trips/` 里是当前的 `space.md`、头像、seattle 行程与路网，`.github/workflows/publish.yml` 是模板的拷贝，`README.md` 写了布局与预览命令。用它跑过整条链：`JJJ_DATA_DIR=../just-j-journey-personal-space/trips` 下 `data:check` / `build` / `build:public` / `check:built --public` 全绿，首页开关改它的 plan.md 时公开版页面半秒内自己刷新。
-
-1. **工具仓库先提交、打 tag、推上去**，数据仓库钉这个版本：
-
-   ```bash
-   git tag v0.2.0 && git push origin main v0.2.0
-   ```
-
-2. 在 GitHub 新建**私有**空仓库（不要初始化 README）。仓库名随意 —— 站点地址由 Cloudflare 项目名决定，与仓库名无关。
-3. 脚手架的布局（已就位）：
+1. 在 GitHub 新建一个**私有**空仓库（不要初始化 README）。仓库名随意 —— 站点地址由 Cloudflare 项目名决定，与仓库名无关。
+2. 布局：
 
    ```
    trips/
-     space.md                 # 改成你自己的 name / handle / bio / links —— 现在还是工具的示范文案
-     avatar.png
+     space.md                 # 你的名片（第二节的表）
+     avatar.png               # 名片引用的图片，路径相对 space.md
      manifest.json            # data:check 生成，提交它
-     seattle-2026-10/
+     <trip-id>/
        plan.md
-       geometry.json
+       geometry.json          # pnpm enrich 生成的路网缓存（可选）
    .github/workflows/publish.yml
-   README.md  .gitignore      # calendar.ics 被忽略
+   .gitignore                 # 写一行 calendar.ics —— 它每次构建都重新生成
    ```
 
-4. 打开 `.github/workflows/publish.yml`，确认 `JJJ_TOOL_REF` 与第 1 步的 tag 一致。不要完整站就删掉最后那一步。
-5. 首次推送（这个仓库用**个人**账号：签名用仓库内的 `user.email`，推送走 `github-personal` 这个 SSH 别名 —— 它指向个人账号的密钥。
-   直接写 `git@github.com:` 会用默认密钥，那是工作账号，推送 403。别名的配法见下面「两个 GitHub 账号」）：
+3. 把工具仓库的 `templates/publish.yml` 拷成 `.github/workflows/publish.yml`。它钉着发布它的那个工具版本（`JJJ_TOOL_REF`）；想用更新的版本见第六节。不要完整站的话删掉最后那一步。
+4. 提交、推上去。第一次推送时工作流会在部署那一步失败（Cloudflare 的 Secrets 还没配）—— 正常，前面的校验与构建两步已经替你把数据过了一遍关。第五节配完再推一次，或者在 Actions 里手动 Run workflow。
 
-   ```bash
-   cd ../just-j-journey-personal-space
-   git init -b main
-   git config user.name "Harley Tang" && git config user.email cntanghengyi@gmail.com
-   git add -A && git commit -m "data: personal space and the seattle trip"
-   git remote add origin git@github-personal:HelloworldHarley/just-j-journey-personal-space.git
-   git push -u origin main
-   ```
+> **一台机器上有两个 GitHub 账号**（比如工作号与个人号）：默认密钥推个人仓库会 403。给个人号单独一把密钥和一个 SSH 别名，远程写成 `git@<别名>:<个人账号>/<仓库>.git`，再在仓库里设 repo-local 的 `user.name` / `user.email`：
+>
+> ```bash
+> ssh-keygen -t ed25519 -C you@example.com -f ~/.ssh/id_ed25519_personal   # 公钥贴到 github.com/settings/keys（登录个人号）
+> cat >> ~/.ssh/config <<'EOF'
+> Host github-personal
+>   HostName github.com
+>   User git
+>   IdentityFile ~/.ssh/id_ed25519_personal
+>   IdentitiesOnly yes
+> EOF
+> ssh -T git@github-personal     # 应回 Hi <个人账号>!
+> ```
 
-### 两个 GitHub 账号
-
-这台机器上默认密钥与钥匙串里的 HTTPS 凭据都是**工作**账号的；个人账号的仓库（工具仓库、数据仓库）推送要走专用密钥 + SSH 别名，一次配好：
-
-```bash
-ssh-keygen -t ed25519 -C cntanghengyi@gmail.com -f ~/.ssh/id_ed25519_personal
-cat ~/.ssh/id_ed25519_personal.pub        # 贴到 github.com/settings/keys（登录 HelloworldHarley）
-cat >> ~/.ssh/config <<'EOF2'
-
-Host github-personal
-  HostName github.com
-  User git
-  IdentityFile ~/.ssh/id_ed25519_personal
-  IdentitiesOnly yes
-EOF2
-ssh -T git@github-personal                # 应回 Hi HelloworldHarley!
-```
-
-之后个人账号的远程一律写成 `git@github-personal:HelloworldHarley/<repo>.git`；工作账号的仓库照旧 `git@github.com:`。签名身份另算：个人仓库里要有 repo-local 的 `user.name` / `user.email`（全局是工作账号）。
-
-   这一次 Actions 会在部署那一步失败（Cloudflare 的 Secrets 还没配）—— 正常，前面的校验与构建两步已经替你把数据过了一遍关。第五节配完再推一次或手动 Run workflow。
-
-## 五、Cloudflare 五步（迁移第 3 步）
+## 五、Cloudflare 五步
 
 ```bash
 npx wrangler login
-npx wrangler pages project create <public>  --production-branch main   # 公开站，Harley 的是 just-j-journey-public
-npx wrangler pages project create <full>    --production-branch main   # 完整站，Harley 的是 just-j-journey-harley
+npx wrangler pages project create <public>  --production-branch main   # 公开站
+npx wrangler pages project create <full>    --production-branch main   # 完整站
 ```
 
 1. 建的都是**直传**项目，不连仓库 —— Cloudflare 永远拿不到源文件，只拿产物。项目名就是地址：`https://<public>.pages.dev` 与 `https://<full>.pages.dev`。
-2. **只给完整站**挂 Access：Zero Trust → Access → Applications → Add an application → Self-hosted：Application domain 填 `<full>.pages.dev`，再加一条 `*.<full>.pages.dev` 盖住预览域；Policy：Allow · Include · Emails（两人邮箱）；Authentication → 只留 One-time PIN；Session duration 30 天。公开站什么都不挂。
+2. **只给完整站**挂 Access：Zero Trust → Access → Applications → Add an application → Self-hosted：Application domain 填 `<full>.pages.dev`，再加一条 `*.<full>.pages.dev` 盖住预览域；Policy：Allow · Include · Emails（同行人的邮箱）；Authentication → 只留 One-time PIN；Session duration 30 天。公开站什么都不挂。
 3. API Token：My Profile → API Tokens → Create Token → Custom → 权限只给 `Account · Cloudflare Pages · Edit`。
 4. 数据仓库 Settings → Secrets and variables → Actions：Secrets `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`；Variables `CF_PROJECT_PUBLIC=<public>`、`CF_PROJECT_FULL=<full>`。
 5. 再推一次 main（或 Actions → Run workflow）→ 两个站同时上线。手机浏览器给完整站登一次验证码 —— 会话 30 天，出发前先登。
@@ -173,26 +148,22 @@ npx wrangler pages project create <full>    --production-branch main   # 完整�
 
 1. 生成密钥：`openssl rand -hex 24`（48 位，至少要 24 位，只能有字母数字 `_` `-`）。
 2. 数据仓库 Secrets 加 `JJJ_CALENDAR_TOKEN` = 这串密钥。工作流只把它交给完整版构建那一步；公开版构建里出现它会直接报错。
-3. Zero Trust → Access → Applications → Add an application → Self-hosted → 目的地类型选 **Public DNS**：Subdomain 留空，Domain 填完整站的正式网址（如 `just-j-journey-harley.pages.dev`），**Path 填 `cal`**；Policy 的 Action 选 **Bypass**，Include 选 **Everyone**。路径更具体的应用优先，于是只有 `cal/` 不用登录，其余照旧要登录。验证：`curl -I https://<完整站>/cal/x/y.ics` 应是 404 而不是跳登录页的 302；首页、`data/calendar.json` 仍是 302。
+3. Zero Trust → Access → Applications → Add an application → Self-hosted → 目的地类型选 **Public DNS**：Subdomain 留空，Domain 填完整站的正式网址（`<full>.pages.dev`），**Path 填 `cal`**；Policy 的 Action 选 **Bypass**，Include 选 **Everyone**。路径更具体的应用优先，于是只有 `cal/` 不用登录，其余照旧要登录。验证：`curl -I https://<完整站>/cal/x/y.ics` 应是 404 而不是跳登录页的 302；首页、`data/calendar.json` 仍是 302。
 4. 再跑一次工作流。登录完整站 → 资料页 →「订阅日历」，按钮指向的就是带钥匙的地址，下面有一行红字提醒别外传。
 
-换密钥 = 改这个 Secret 再发布一次，旧的订阅链接立刻失效，需要重新订阅。工具 v0.4.0 起钥匙改为按行程派生，升级后已有的订阅也要重订一次。没配密钥时一切照旧，只是完整站上的订阅按钮点了会进登录页。
+换密钥 = 改这个 Secret 再发布一次，旧的订阅链接立刻失效，需要重新订阅。没配密钥时一切照旧，只是完整站上的订阅按钮点了会进登录页。
 
-## 六、迁移顺序与回退点
+## 六、升级工具
 
-每一步之后现有站点都能用，随时可以停在中间。
+数据仓库的工作流里只有一行决定用哪个版本的工具：`JJJ_TOOL_REF: vX.Y.Z`（工具仓库的 tag）。升级就是改这一行、推上去。
 
-| 步 | 做什么 | 验什么 | 停在这里意味着 |
-|---|---|---|---|
-| 1 | 工具仓库长出能力（`visibility`、`space.md`、`JJJ_DATA_DIR`、`sanitize`、`build:public`、`_showcase`、模板） | 全套关口 + `build:public` + `check:built --public` | 现有站零变化；真行程仍在工具仓库 |
-| 2 | 建数据仓库：搬 `plan.md` + `geometry.json`、写 `space.md`、放工作流（第四节） | Actions 里校验与构建两步绿（部署那步等第 3 步） | 数据有了家，还没有站；老站照旧 |
-| 3 | Cloudflare 五步（第五节） | 公开站首页是名片、行程是抹过的；完整站要登录，登录后全量 | 两个站都有了 |
-| 4 ✅ 2026-10-07 | 工具仓库删掉真行程（原始行程文档一并搬进数据仓库 `archive/`）；`_showcase` 改名成不带 `_` 的目录（frontmatter `id` 同步改），工具仓库的 Pages 变成演示站 | 老地址显示示范行程 | **对外分享从这一步之后开始** —— 之前发出去的老链接会变成演示站 |
-| 5 | 文档与旁路：CLAUDE.md / HANDOVER / 记忆改指向；编辑模式 spec 里程碑 ③ 的写回目标改成数据仓库 | — | 收尾 |
+1. **先在本地用新版本跑一遍你的数据**：工具仓库切到那个 tag（或最新的 main），`JJJ_DATA_DIR=$D pnpm data:check && JJJ_DATA_DIR=$D pnpm build:public`。新版本可能把以前只提醒的写法改成报错（比如拼错的键离某个会影响结果的字段最近时），也可能改了抹除规则 —— 本地过了再推，线上那次构建就不会卡住。
+2. **抹除规则变了，先改数据、再改 tag。** 比如长途的 `hide`：没写就两端公开。要先在数据里给去程、返程写好 `hide`、推上去，再改 tag —— 顺序反了，中间那次构建会把家门口的机场发出去。
+3. 改 `JJJ_TOOL_REF`，推上去。日历订阅的钥匙改过派生方式的版本，升级后已有的订阅要重订一次（发版说明里会写）。
 
-示范行程 `showcase-seattle-2026-10` 的重生成：`JJJ_DATA_DIR=../just-j-journey-personal-space/trips pnpm showcase:refresh seattle-2026-10`（`<dir>` 在 `JJJ_DATA_DIR` 里，产物永远写进工具仓库自己的 `apps/web/public/data/showcase-seattle-2026-10`）。重跑后 `git diff` 一眼看出抹没抹干净。
+示范行程 `showcase-seattle-2026-10` 是从一份真实行程抹出来的：`JJJ_DATA_DIR=$D pnpm showcase:refresh <trip-id>`（产物永远写进工具仓库自己的 `apps/web/public/data/showcase-seattle-2026-10`），重跑后 `git diff` 一眼看出抹没抹干净。
 
-## 七、验证清单
+## 七、上线后的验证清单
 
 公开站：
 
@@ -201,7 +172,7 @@ npx wrangler pages project create <full>    --production-branch main   # 完整�
 - [ ] 住宿 / 租车卡有金额；去程、返程的票面没有票价
 - [ ] 地图上民宿针落在约 1 公里格点，进出民宿那几段是虚线
 - [ ] 资料页没有日历 chip；直链 `data/<id>/calendar.ics` 404
-- [ ] `data/<id>/plan.md` 里没有 `trip-constraints` 块、没有 `price:` / `number:` / `seat:`
+- [ ] `data/<id>/plan.md` 里没有 `trip-constraints` 块、没有 `number:` / `seat:`；`price:` 只出现在行程中间（没写 `hide`）的长途上
 
 完整站：
 

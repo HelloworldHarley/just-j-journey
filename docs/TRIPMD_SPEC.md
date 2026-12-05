@@ -61,7 +61,7 @@ frontmatter（必需）
 
 ```yaml
 ---
-id: seattle-2026-10          # 必需 · slug，作 URL 和输出文件名
+id: seattle-2026-10          # 必需 · 与行程目录同名（字母、数字、`_`、`-`），作 URL；不一致是错误
 title: 西雅图 5 天 4 夜        # 必需
 destination: Seattle, WA, USA # 必需 · 城市, 地区, 国家 —— 首页卡片展示用
 timezone: America/Los_Angeles # 必需 · IANA 时区名，决定「今天」是哪天；认不出的、或 `-07:00` 这种偏移是错误
@@ -69,7 +69,7 @@ start: 2026-10-01            # 必需 · YYYY-MM-DD
 end: 2026-10-05              # 必需 · YYYY-MM-DD
 subtitle: 2026/10/01–10/05 · 最终版   # 副标题，页头小字
 travelers: 2                 # 人数 —— cost 里的「/人」按它乘成总额
-currency: USD                # 行程币种：预算默认按它统计，没带符号的金额按它算，CNY 行程里的 ¥ 算人民币。写代码或中文名（`人民币`），认不出是错误
+currency: USD                # 行程币种：预算默认按它统计，没带符号的金额按它算，CNY 行程里的 ¥ 算人民币。写代码或中文名（`人民币`）；表外的币种写三个字母的代码（`CHF`）；别的认不出是错误
 visibility: public           # public（公开）进公开版（抹过敏感信息）；private（私有）只进完整版；缺省 private，认不出也按 private 并警告
 ---
 ```
@@ -284,14 +284,14 @@ UI 渲染成机票式时间轴：左出发、右到达、实线行进、虚线�
 - name: Astra Hotel                # 必需
   en: Astra Hotel Seattle          # 英文名 —— geocoding 和地图深链优先用它
   coord: 47.6205, -122.3400        # 纬度在前，经度在后（和地图 App 一致）
-  category: lodging
-  tentative: true                  # 还没定
+  category: hotel
   gmaps_place_id: ChIJ...          # 有则地图深链最精准
   url: https://...
   note: 5 选 1 未定，见附录
 ```
 
-- **坐标不确定就别写。** `enrich` 脚本会补，人工核对后进 `overrides.json`。瞎写的坐标比没有坐标糟得多。
+- **坐标不确定就别写。** `pnpm enrich <行程目录> --geocode` 列出缺坐标的地点和查到的坐标，人工核对后加 `--apply` 写回 plan.md（只插一行 `coord:`，其余一字不动）。瞎写的坐标比没有坐标糟得多。
+- 地点上不写「待定」：`tentative` 已退役，写了会提醒并忽略 —— 还没定的是那项安排，在事件的 `flags` 上写 `tentative`。
 - 同一地点全文用**完全一致**的名称。相似但不同的名字会得到一条警告和「是否指 X？」的建议；事件里写成了地点的英文名，建议会直接指到那个地点（「是否指「清水寺」（en: Kiyomizu-dera）？」）。
 - 两个地点的 `en` 不要一样 —— 地图深链与补坐标会搜到同一处（会警告）。
 - 接受 `coord: [47.62, -122.34]`、`coord: {lat: 47.62, lng: -122.34}`、带半球字母的 `47.62°N, 122.34°W`，以及度分秒 `47°37'13.8"N 122°20'24.0"W`。
@@ -370,7 +370,7 @@ to_next: {mode: walk, minutes: 8, label: 沿栈桥南行到 Pier 56}
 
 | 写法 | 含义 |
 |---|---|
-| `18:25–18:55` | 精确区间。分隔符接受 `–` `—` `-` `~` `至` `到` |
+| `18:25–18:55` | 精确区间。分隔符接受 `–` `—` `-` `~` `～`，以及两边带空格的 `至` `到`（`18:25 至 18:55` —— 不带空格会把「到店付」这类词拆开） |
 | `"13:11"` | 时间点，**时长为 0**（不编造时长）。YAML 里冒号开头的值要加引号 |
 | `morning` / `afternoon` / `evening` / `night` | 时段，映射到 08–12 / 13–18 / 18–22 / 22–24，UI 标为「时间未定」 |
 | `allday` | 全天 |
@@ -456,7 +456,7 @@ UI 把它们渲染成红色「注意」条目行，和 `#### 变体` 的「如�
 
 大小写、全角半角、空格 / 下划线 / 连字符都不敏感（`Needs Booking`、`needs_booking` 是同一个），也认上表的中文类型名（`景点`、`餐厅`……）。这条对所有枚举都一样：类别、交通方式、`flags`、约束 `kind`、预订 `status`、`visibility`、`hide`。接受别名：`lodging`/`hotel` 旧写法→`hotel`、`cabin`/`airbnb`→`homestay`、`train`→`rail`、`shinkansen`/`bullet`→`hsr`、`boat`/`cruise`→`ferry`、`car`/`rental`→`drive`、`subway`/`metro`/`monorail`→`transit`、`restaurant`→`food`、`dessert`→`snack`、`attraction`/`museum`→`sight`、`tour`/`activity`→`experience`、`hike`/`trail`/`park`→`outdoor`、`scenic`/`sunset`→`viewpoint`、`shopping`→`logistics`。
 
-> 住/行的颜色（中性/蓝）与玩/吃一样走可覆盖的 CSS 变量，将来用户可自定义；`logistics` 透明底 —— 杂务不该抢眼。
+> 住/行的颜色（中性/蓝）与玩/吃一样可以在首页的设置里自定义；`logistics` 透明底 —— 杂务不该抢眼。
 
 ### 交通方式（`to_next.mode`）
 
@@ -469,7 +469,7 @@ UI 把它们渲染成红色「注意」条目行，和 `#### 变体` 的「如�
 
 `minutes` 接受的写法与长途的 `duration` 相同（`20`、`1h30`、`25 分钟`……），认不出是错误。
 
-`walk` `drive` `rideshare` `bike` 可由 OSRM 算出真实路网轨迹；其余在地图上画虚线弧。
+`walk` `drive` `rideshare` `bike` 可以离线算出真实路网（`pnpm enrich <行程目录>`，调用 openrouteservice，结果存进 `geometry.json`）；其余方式、以及还没算的段，在地图上画虚线直线。
 
 **`to_next` 里的 `minutes` 只写路上耗时。** 如果某个事件本身就是移动（比如「Stevens Canyon Road 跑山」），把时长写进事件的 `time`，`to_next` 就不要再给 `minutes`。
 
@@ -574,13 +574,13 @@ tips:                       # 可选 · 打赏入口，有一项就在名片上�
 自我介绍、怎么读这些攻略、免责声明……
 ```
 
-`pnpm data:check` 一并校验它：拼错的键警告，缺 `name` 是错误，`avatar` / `tips[].image` 指向的文件必须真的在数据目录里。
+`pnpm data:check` 一并校验它：缺 `name` 是错误；拼错的键给出「是否想写」的建议，离 `name` / `links` / `tips` 最近时是错误、其余是警告；`avatar` / `tips[].image` 指向的文件必须真的在数据目录里。
 
 ---
 
 ## 公开版抹除
 
-`pnpm build:public` 只收 `visibility: public` 的行程，每份过 `sanitize`（白名单：只有显式抄过去的字段能进公开版）：长途按**首次引用落在哪一天**判 —— 首日只留到达端（`to` / `arr_time` / `arr_date`）、末日只留出发端（`from` / `dep_time`）、中间日两端全留、没被引用只留 `traveler` / `mode`，其余票面字段与记录级 `cost` 全抹；住宿 / 租车只抹 `cost`；`homestay` 地点坐标模糊到两位小数并删 `en` / `note` / `url` / `gmaps_place_id`；`trip-constraints` 整块不进公开版（它不渲染，却会随 plan.md 发出去）；事件卡、正文、附录、事件散项 `cost` 一字不动；不生成 `calendar.ics`。抹完的 plan.md 必须仍是合法 TripMD，构建时会再解析一遍并扫一遍敏感值。规则、理由与「正文里的东西扫描器看不到」这条残余面见 `docs/PUBLISHING.md`。
+`pnpm build:public` 只收 `visibility: public` 的行程，每份过 `sanitize` —— 一张逐字段的策略表，每个字段写明公开、拿掉还是改写。作者要做的只有一件事：**给长途写 `hide`**（见上面「`hide`」）—— 被藏那一端的地点、时刻、日期不发，引用了带 `hide` 的长途的接驳卡清掉正文与注意条目。其余规则是固定的：预订状态全去、民宿坐标模糊到约 1 公里、`trip-constraints` 整块不进公开版、不生成 `calendar.ics`……完整清单与理由见 [`PUBLISHING.md`](./PUBLISHING.md) §三。抹完的 plan.md 必须仍是合法 TripMD，构建时会再解析一遍并扫一遍敏感值。
 
 ---
 
@@ -644,8 +644,9 @@ seattle/plan.md:80  警告  地点 "Kery Park" 未在 `trip-places` 中声明
 
 ## 双向往返
 
-`@jjj/tripmd` 的 `serialize(trip)` 从 `Trip` 对象生成规范 TripMD（没有 JSON 中间层 ——
-浏览器直接解析 `plan.md`，所有写操作走 `applyPatch` → `serialize` → 重新 `parse`）。
+`@jjj/tripmd` 的 `serialize(trip)` 从 `Trip` 对象生成规范 TripMD。没有 JSON 中间层 —— 浏览器直接解析 `plan.md`。
+今天写回 plan.md 的地方都只改一行（首页的公开 / 私有开关改 frontmatter、`enrich --apply` 补坐标），改完再解析一遍验收，
+作者手写的排版一字不动；结构化编辑（`applyPatch` → `serialize` → 重新 `parse`）留给编辑模式。
 
 **保证语义幂等，不保证字节一致**（由 `packages/tripmd/test/roundtrip.test.ts` 钉死）：
 
