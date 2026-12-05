@@ -2,6 +2,7 @@
 #
 # 数据仓库布局（不含任何代码）：
 #   trips/space.md              个人空间名片（+ 头像、打赏二维码，路径相对 space.md）
+#   trips/manifest.json         data:check 生成，提交它
 #   trips/<trip-id>/plan.md     行程；frontmatter 写 visibility: public 的进公开版
 #   trips/<trip-id>/geometry.json   pnpm enrich 生成的路网缓存（可选）
 #
@@ -30,7 +31,7 @@ concurrency:
 
 env:
   # 升级工具 = 改这一行（用工具仓库的 tag；钉死版本，工具仓库推了新代码不会悄悄改变你的站）
-  JJJ_TOOL_REF: v0.9.0
+  JJJ_TOOL_REF: v0.10.0
   JJJ_DATA_DIR: ${{ github.workspace }}/trips
 
 jobs:
@@ -67,7 +68,8 @@ jobs:
         run: pnpm -C tool data:check
 
       # 两份产物都挂在各自项目的根路径下，不用 --base
-      # 完整站挡在 Access 后面，日历 App 进不去：有密钥时把订阅文件另放到 cal/<密钥>/，Access 只对 cal/ 放行。
+      # 完整站挡在 Access 后面，日历 App 进不去：有密钥时把订阅文件另放到 cal/<钥匙>/<行程>.ics，Access 只对 cal/ 放行。
+      # 每份行程的钥匙由这个密钥派生（HMAC），把一份行程的链接给旅伴，换个 id 也打不开别的行程。
       # 密钥只给这一步 —— 公开版构建里出现它会直接报错。没配这个 Secret 就不发订阅地址，其余照常
       - name: Build the full site
         run: pnpm -C tool build

@@ -2,7 +2,7 @@
 # 首次使用需在仓库 Settings → Pages 把 Source 设为 "GitHub Actions"。
 #
 # 两个 job，写权限只给发布（同 GitHub 官方模板的拆法）：
-#   build   只读：装依赖、类型检查、测试、构建、验产物，以上传 Pages 产物结束 —— 仓库里的代码只在这里跑
+#   build   只读：装依赖、类型检查、校验示范数据、测试、构建、验产物，以上传 Pages 产物结束 —— 仓库里的代码只在这里跑
 #   deploy  pages: write + id-token: write，只做发布，不跑仓库里的任何代码
 # 第三方 action 钉 commit SHA（行尾注释是版本）；checkout 不把令牌留在 .git/config 里。
 name: Deploy to GitHub Pages
