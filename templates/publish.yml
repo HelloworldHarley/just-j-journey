@@ -24,14 +24,14 @@ on:
 permissions:
   contents: read
 
-# 同一时间只跑一个部署，后来的顶掉排队中的
+# 同一时间只跑一个部署：跑着的那次做完，排队中的被后来的顶掉（中途取消会留下发了一半的站）
 concurrency:
   group: publish
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   # 升级工具 = 改这一行（用工具仓库的 tag；钉死版本，工具仓库推了新代码不会悄悄改变你的站）
-  JJJ_TOOL_REF: v0.10.0
+  JJJ_TOOL_REF: v0.10.1
   JJJ_DATA_DIR: ${{ github.workspace }}/trips
 
 jobs:
