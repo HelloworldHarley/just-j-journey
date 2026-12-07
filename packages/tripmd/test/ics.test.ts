@@ -98,6 +98,13 @@ describe('toIcs 内容', () => {
   })
 
 
+  it('文字里单独的 CR（YAML 的 "\\r"）也转义成 \\n —— 裸 CR 会把一行拆坏', () => {
+    const md = edit(load('_example'), 'cost: 约 ¥3000/人', 'cost: "约 ¥3000/人\\r另付小费"')
+    const out = toIcs(parse(md).trip!, { now: NOW })
+    expect(out.replace(/\r\n/g, '')).not.toContain('\r')
+    expect(out.replace(/\r\n /g, '')).toContain('/人\\n另付小费')
+  })
+
   it('费用行与卡片同一取整：金额取到个位，别的小数不动', () => {
     const md = edit(load('_example'), 'cost: 约 ¥3000/人', 'cost: 门票 ¥1200.50 × 2（约 1.5 小时）')
     const unfolded = toIcs(parse(md).trip!, { now: NOW }).replace(/\r\n /g, '')

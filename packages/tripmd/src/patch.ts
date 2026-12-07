@@ -83,15 +83,54 @@ function dropLegInto(day: Day, at: number): void {
 type OpTransports = Extract<TripPatchOp, { op: 'set_transports' }>['transports']
 
 /**
- * 操作里没写 `hide` 的交通沿用原值：先按 traveler 对上，再按顺序 —— agent 只想补个座位号、没回传 hide 时，
- * 不能把作者藏起的家门口那一端重新放进公开版。明写的（含 `[]`）照办
+ * 操作里没写 `hide` 的交通沿用原来那一条的 —— agent 只想补个座位号、没回传 hide 时，
+ * 不能把作者藏起的家门口那一端重新放进公开版。明写的（含 `[]`）照办。
+ *
+ * 「原来那一条」按是不是同一条交通认（sameTransport），不按位置：调换顺序、删掉一条，hide 会挪到别的交通上。
+ * 原来有 hide、这一条又对不上任何一条：返回错误，让调用方写明
  */
-function keepHide(next: OpTransports, prev: readonly Transport[]): Transport[] {
-  return next.map((t, i) => {
-    if (t.hide !== undefined) return { ...t, hide: t.hide }
-    const same = (t.traveler !== undefined ? prev.find((p) => p.traveler === t.traveler) : undefined) ?? prev[i]
-    return { ...t, hide: same?.hide ?? [] }
-  })
+function keepHide(next: OpTransports, prev: readonly Transport[]): Transport[] | string {
+  const guarded = prev.some((p) => p.hide.length > 0)
+  const out: Transport[] = []
+  for (const [i, t] of next.entries()) {
+    if (t.hide !== undefined) {
+      out.push({ ...t, hide: t.hide })
+      continue
+    }
+    const same = sameTransport(t, prev)
+    if (!same && guarded) return `set_transports: 第 ${i + 1} 条交通对不上原来的任何一条，写明 hide（家门口那端；不藏写 []）`
+    out.push({ ...t, hide: same?.hide ?? [] })
+  }
+  return out
+}
+
+/** 同一条交通：起止地一样，或者班次号一样，或者乘客一样 —— 依次试，只认恰好对上一条的 */
+function sameTransport(t: OpTransports[number], prev: readonly Transport[]): Transport | undefined {
+  const only = (pick: (p: Transport) => boolean): Transport | undefined => {
+    const hits = prev.filter(pick)
+    return hits.length === 1 ? hits[0] : undefined
+  }
+  return (
+    (t.from !== undefined || t.to !== undefined ? only((p) => p.from === t.from && p.to === t.to) : undefined) ??
+    (t.number !== undefined ? only((p) => p.number === t.number) : undefined) ??
+    (t.traveler !== undefined ? only((p) => p.traveler === t.traveler) : undefined)
+  )
+}
+
+/**
+ * 写回后的天与事件是不是这批操作想要的那些。文字只能是文字：标题里的换行、正文里 `#` 开头的行与围栏，
+ * serialize 原样写出，再解析就成了新的天或事件 —— 那是合法的 TripMD，解析器不会报错，只能对一下形状
+ */
+function shapeDrift(intended: Trip, got: Trip): string | null {
+  if (got.days.length !== intended.days.length) return `写回后读出 ${got.days.length} 天，应为 ${intended.days.length} 天`
+  for (const [i, day] of intended.days.entries()) {
+    const want = day.events.map((e) => e.title.trim())
+    const have = got.days[i]!.events.map((e) => e.title)
+    if (want.length !== have.length || want.some((t, j) => t !== have[j])) {
+      return `Day ${day.index} 写回后读出的事件是「${have.join('、')}」，应为「${want.join('、')}」`
+    }
+  }
+  return null
 }
 
 /**
@@ -141,11 +180,14 @@ export function applyPatch(original: Trip, ops: TripPatchOp[]): PatchResult {
           const journey = loc.event.detailRef
             ? trip.journeys.find((j) => j.what === loc.event.detailRef)
             : undefined
-          if (journey) {
-            journey.transports = keepHide(op.transports, journey.transports)
+          const transports = keepHide(op.transports, journey?.transports ?? [])
+          if (typeof transports === 'string') {
+            errors.push(opError(transports))
+          } else if (journey) {
+            journey.transports = transports
           } else {
             const what = loc.event.detailRef ?? loc.event.title
-            trip.journeys.push({ what, transports: keepHide(op.transports, []) })
+            trip.journeys.push({ what, transports })
             loc.event.detailRef = what
           }
         }
@@ -269,6 +311,11 @@ export function applyPatch(original: Trip, ops: TripPatchOp[]): PatchResult {
 
   if (hasError || !reparsed.trip) {
     return { ok: false, trip: original, diagnostics: reparsed.diagnostics, markdown: null }
+  }
+  const drift = shapeDrift(trip, reparsed.trip)
+  if (drift) {
+    const message = `补丁里的文字改变了文件结构：${drift} —— 标题不能换行，正文里 # 开头的行、\`\`\` 围栏会被读成结构`
+    return { ok: false, trip: original, diagnostics: [opError(message)], markdown: null }
   }
   return { ok: true, trip: reparsed.trip, diagnostics: reparsed.diagnostics, markdown }
 }

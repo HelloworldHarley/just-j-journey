@@ -5,6 +5,7 @@ import type { Plugin, ViteDevServer } from 'vite'
 import {
   CALENDAR_TOKEN_ENV,
   assertDataDir,
+  assertPublicStage,
   copyDataTree,
   dataDir,
   envValue,
@@ -65,6 +66,8 @@ export function dataPlugin(): Plugin {
       publicMode = isPublicBuild(cfg.env)
       // 只在构建时看密钥：带着它跑公开版构建会在这里直接失败，而不是等产物发出去
       if (command === 'build') calToken = calendarToken(envValue(CALENDAR_TOKEN_ENV), publicMode)
+      // 公开版构建只吃 build:public 暂存的数据：直接 VITE_PUBLIC=1 跑 vite build，原文会被整份拷进产物
+      if (command === 'build' && publicMode) assertPublicStage(root)
     },
     configureServer(server) {
       assertDataDir(root)

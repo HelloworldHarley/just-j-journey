@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from '../src/parse.ts'
+import { routableLegs } from '../src/geometry.ts'
 import { publicPlan } from '../src/public.ts'
 import { sanitize } from '../src/sanitize.ts'
 import { serialize } from '../src/serialize.ts'
@@ -9,6 +10,96 @@ import { edit } from './support/index.ts'
 
 const md = readFileSync(join(__dirname, 'fixtures/sanitize-full.md'), 'utf8')
 const trip = (src = md) => parse(src).trip!
+
+/** 去程 hide: from、返程 hide: to；家门口那头的两张接驳卡挂着地点和费用，挨着它们的路写了时长距离。合成数据 */
+const CONNECTION = `---
+id: t
+title: T
+destination: X
+timezone: UTC
+start: 2026-11-20
+end: 2026-11-21
+currency: USD
+visibility: public
+---
+
+## 长途
+
+\`\`\`trip-transports
+- what: 去程
+  transport: {mode: flight, from: 甲机场, to: 乙机场, hide: from, dep_time: "08:00", arr_time: "11:00"}
+- what: 返程
+  transport: {mode: flight, from: 乙机场, to: 甲机场, hide: to, dep_time: "18:00", arr_time: "21:00"}
+\`\`\`
+
+## 地点表
+
+\`\`\`trip-places
+- name: 甲机场
+  coord: 10.12345, 20.12345
+  category: flight
+- name: 乙机场
+  coord: 30.5, 40.5
+  category: flight
+- name: 酒店
+  coord: 30.6, 40.6
+  category: hotel
+\`\`\`
+
+## Day 1 · 2026-11-20
+
+### 去机场
+
+\`\`\`trip-event
+time: 06:00–07:30
+category: flight
+place: 甲机场
+detail: 去程
+cost: 停车 $40
+to_next: {mode: walk, minutes: 12, km: 0.9, label: 900 米到登机口}
+\`\`\`
+
+### 落地
+
+\`\`\`trip-event
+time: "11:00"
+category: flight
+place: 乙机场
+detail: 去程
+to_next: {mode: rail, minutes: 40, km: 30}
+\`\`\`
+
+### 入住
+
+\`\`\`trip-event
+time: "13:00"
+category: hotel
+place: 酒店
+\`\`\`
+
+## Day 2 · 2026-11-21
+
+### 还车去机场
+
+\`\`\`trip-event
+time: 16:00–17:30
+category: flight
+place: 乙机场
+detail: 返程
+cost: 加油 $15
+to_next: {mode: flight, minutes: 180, km: 1500}
+\`\`\`
+
+### 到家
+
+\`\`\`trip-event
+time: "21:30"
+category: flight
+place: 甲机场
+detail: 返程
+cost: 打车 $60
+\`\`\`
+`
 
 describe('publicPlan', () => {
   it('一条链走完：文本 = serialize(sanitize)，再解析零错误，零致命命中，可以发', () => {
@@ -27,6 +118,16 @@ describe('publicPlan', () => {
     expect(twice.md).toBe(once.md)
     // 公开副本里去程只剩到达端、返程只剩出发端：只写了一端，不再提醒（否则演示站每次构建都报一遍）
     expect(twice.reminders).toEqual([])
+  })
+
+  it('通到民宿门口的路线不随公开版发出去：键在公开版里还对得上，靠端点坐标（已模糊）对不上把它丢掉', () => {
+    // 没写 en 的民宿：地点 id 按中文名派生，公开版里不变 —— 路线的键照样对得上
+    const full = trip(edit(md, '  en: 777 Made Up Road\n', ''))
+    const cabin = full.places.find((p) => p.category === 'homestay')!.id
+    const route = routableLegs(full).find((n) => n.from.id === cabin || n.to.id === cabin)!
+    expect(routableLegs(publicPlan(full).trip!).map((n) => n.key)).toContain(route.key)
+    const geometry = { version: 1, routes: { [route.key]: { poly: '_p~iF~ps|U_ulLnnqC', from: route.from.coord, to: route.to.coord } } }
+    expect(publicPlan(full, { geometry }).geometry).toBeNull()
   })
 
   it('作者在结构字段里重复写了抹掉的值：不能发，problem 写明公开版里的位置和完整版里的出处', () => {
@@ -48,12 +149,53 @@ describe('publicPlan', () => {
     expect(r[1]).toContain('长途「返程」第 1 条交通在末日')
   })
 
-  it('提醒：接驳卡落在被藏那端（卡的时刻等于被藏的出发时刻）却挂着地点 —— 落在目的地那端的卡不报', () => {
-    expect(publicPlan(trip()).reminders).toEqual([]) // 抵达卡 15:30 落在到达端（公开），不报
-    const atHome = trip(edit(md, 'time: "15:30"\ncategory: flight\nplace: 羽田机场\ndetail: 去程', 'time: "08:05"\ncategory: flight\nplace: 羽田机场\ndetail: 去程'))
-    expect(publicPlan(atHome).reminders).toEqual([expect.stringContaining('Day 1「落地」落在被藏的那一端，却挂着地点「羽田机场」')])
-    // 时段卡：只要时段盖住被藏的时刻就算（07:00–08:30 盖住 08:05 起飞）
-    const window = trip(edit(md, 'time: "15:30"\ncategory: flight\nplace: 羽田机场\ndetail: 去程', 'time: 07:00–08:30\ncategory: flight\nplace: 羽田机场\ndetail: 去程'))
-    expect(publicPlan(window).reminders).toHaveLength(1)
+  it('接驳卡在被藏那一端：地点、费用、前后两段路的时长距离都不发，说明一句；目的地那端的卡照发', () => {
+    const p = publicPlan(trip(CONNECTION))
+    expect(p.problem).toBeNull()
+    const events = p.trip!.days.flatMap((d) => d.events)
+    const card = (title: string) => events.find((e) => e.title === title)!
+    // 去程 hide: from，卡在落地之前结束 → 在家那头；返程 hide: to，卡在起飞之后才开始 → 也在家那头
+    for (const t of ['去机场', '到家']) expect(card(t), t).toMatchObject({ placeId: null, cost: undefined })
+    expect(card('落地').placeId).not.toBeNull()
+    expect(card('还车去机场').cost?.amount).toBe(15)
+    // 只被它们引用的地点整条不发；挨着它们的两段路不再指向它，时长与距离也不发
+    expect(p.trip!.places.map((x) => x.name).sort()).toEqual(['乙机场', '酒店'])
+    expect(p.md).not.toMatch(/10\.12345|\$40|\$60|900 米|1500/)
+    const [d1, d2] = p.trip!.days
+    expect(d1!.legs[0]).toMatchObject({ from: null, durationMin: null, distanceKm: null })
+    expect(d2!.legs.at(-1)).toMatchObject({ to: null, durationMin: null, distanceKm: null })
+    expect(d1!.legs[1]).toMatchObject({ durationMin: 40, distanceKm: 30 }) // 落地 → 入住，目的地那头的路照发
+    expect(p.reminders.filter((r) => r.includes('在被藏的那一端'))).toHaveLength(2)
+    // 公开版再走一遍：没东西可抹了，不再说明
+    expect(publicPlan(p.trip!).reminders).toEqual([])
+  })
+
+  it('一条长途几条交通（旅伴各坐各的）：按时刻离卡最近的那条判 —— 落地后等旅伴的卡仍在目的地这头', () => {
+    const waiting = edit(
+      edit(CONNECTION, '  transport: {mode: flight, from: 甲机场, to: 乙机场, hide: from, dep_time: "08:00", arr_time: "11:00"}',
+        // 她那条写在前面：取第一条的话，卡在她落地（12:00）之前结束，会被错当成家门口那头
+        '  transports:\n    - {traveler: 她, mode: flight, from: 丙机场, to: 乙机场, hide: from, dep_time: "07:00", arr_time: "12:00"}\n    - {traveler: 我, mode: flight, from: 甲机场, to: 乙机场, hide: from, dep_time: "08:00", arr_time: "11:00"}'),
+      'time: "11:00"\ncategory: flight\nplace: 乙机场', 'time: 11:00–11:50\ncategory: flight\nplace: 乙机场',
+    )
+    const events = publicPlan(trip(waiting)).trip!.days.flatMap((d) => d.events)
+    expect(events.find((e) => e.title === '落地')!.placeId).not.toBeNull()
+    expect(events.find((e) => e.title === '去机场')!.placeId).toBeNull()
+  })
+
+  it('两端都藏的交通没有看得见的那一端：只在别的交通判不出来时，卡才算家门口那头', () => {
+    const go = '  transport: {mode: flight, from: 甲机场, to: 乙机场, hide: from, dep_time: "08:00", arr_time: "11:00"}'
+    // 旅伴整条都藏、我只藏出发端：落地卡按我那条判，仍在目的地这头
+    const mixed = edit(CONNECTION, go, '  transports:\n    - {traveler: 她, mode: flight, from: 丙机场, to: 乙机场, hide: [from, to]}\n    - {traveler: 我, mode: flight, from: 甲机场, to: 乙机场, hide: from, dep_time: "08:00", arr_time: "11:00"}')
+    expect(publicPlan(trip(mixed)).trip!.days[0]!.events.find((e) => e.title === '落地')!.placeId).not.toBeNull()
+    // 只有两端都藏的那条：引用它的卡都在家门口那头
+    const hidden = edit(CONNECTION, go, '  transport: {mode: flight, from: 甲机场, to: 乙机场, hide: [from, to]}')
+    expect(publicPlan(trip(hidden)).trip!.days[0]!.events.find((e) => e.title === '落地')!.placeId).toBeNull()
+  })
+
+  it('提醒：接驳卡没有具体时刻（上午、全天）又挂着地点 —— 分不清在哪一端，照发并提醒', () => {
+    const fuzzy = edit(CONNECTION, 'time: 06:00–07:30', 'time: 上午')
+    const p = publicPlan(trip(fuzzy))
+    expect(p.trip!.days[0]!.events[0]!.placeId).not.toBeNull()
+    expect(p.reminders).toContainEqual(expect.stringContaining('Day 1「去机场」分不清在长途「去程」的哪一端'))
   })
 })

@@ -28,7 +28,7 @@ import { PUBLIC_DEV_ENV, TOOL_ROOT, dataDir, scanEntries } from '@jjj/datadir'
 import { buildManifest, publicEntries } from '@jjj/tripmd'
 import { DEV_PORT, PUBLIC_DEV_PORT, devHost } from '../apps/web/vite/dev-server.ts'
 import { resolveBrowser } from './lib/chrome.ts'
-import { bold, die, dim, green, sleep, yellow } from './lib/cli.ts'
+import { bold, die, dim, green, parseArgs, sleep, yellow } from './lib/cli.ts'
 
 interface Mode {
   name: string
@@ -41,14 +41,10 @@ interface Mode {
 const FULL: Mode = { name: '完整版', basePort: DEV_PORT, port: DEV_PORT, env: {} }
 const PUBLIC: Mode = { name: '公开版', basePort: PUBLIC_DEV_PORT, port: PUBLIC_DEV_PORT, env: { ...PUBLIC_DEV_ENV } }
 
-const args = process.argv.slice(2)
-const flag = (f: string): boolean => args.includes(f)
-/** `--trip _demo` 与 `--trip=_demo` 都认 */
-const opt = (f: string): string | undefined => {
-  const i = args.indexOf(f)
-  if (i !== -1 && args[i + 1] && !args[i + 1]!.startsWith('--')) return args[i + 1]
-  return args.find((a) => a.startsWith(`${f}=`))?.slice(f.length + 1)
-}
+const { flag, opt } = parseArgs({
+  flags: ['--both', '--public', '--no-open', '--new-window'],
+  options: ['--page', '--trip', '--profile'],
+})
 
 const modes = flag('--both') ? [FULL, PUBLIC] : flag('--public') ? [PUBLIC] : [FULL]
 /** 缺省只开首页 —— 行程自己点进去；--page 才多开视图 */

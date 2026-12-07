@@ -417,3 +417,83 @@ describe('复审发现：仍会静默的写法', () => {
     expect(parseSpace(space).diagnostics).toHaveLength(1)
   })
 })
+
+describe('全仓审查（2026-12）：读取层', () => {
+  it('值以 * 开头（YAML 的别名记号）报在它自己那一行、提示加引号，不抛异常', () => {
+    const md = doc(day1(event('A', 'time: "09:00"', 'category: sight', 'notes:', '  - **别迟到**', '  - *雨天*改走室内线')))
+    const { trip, diagnostics } = parse(md)
+    expect(trip).toBeNull()
+    const errors = diagnostics.filter((d) => d.message.includes('别名'))
+    expect(errors.map((d) => [d.severity, d.line])).toEqual([
+      ['error', lineOf(md, '- **别迟到**')],
+      ['error', lineOf(md, '- *雨天*')],
+    ])
+    expect(errors[0]?.hint).toContain('引号')
+
+    // frontmatter 与 space.md 走同一个 YAML 入口
+    expect(find(parse(doc(day1(event('A', 'time: "09:00"', 'category: sight')), 'subtitle: *慢*旅行\n')).diagnostics, '别名')?.severity).toBe('error')
+    expect(find(parseSpace('---\nname: 甲\nbio: *自由*职业\n---\n').diagnostics, '别名')?.line).toBe(3)
+
+    // 真正的锚点与别名照常展开
+    expect(parse(doc(day1(event('A', 'time: "09:00"', 'category: sight', 'summary: &s 乙', 'notes: [*s]')))).trip!.days[0]!.events[0]!.notes).toEqual(['乙'])
+  })
+
+  it('键名撞上 Object 原型（constructor、toString）：照常报「无法识别」，不是一条空消息', () => {
+    for (const key of ['constructor', 'toString', 'hasOwnProperty']) {
+      const md = doc(day1(event('A', 'time: "09:00"', 'category: sight', `${key}: 甲`)))
+      expect(find(parse(md).diagnostics, `\`${key}\` 无法识别`)?.line, key).toBe(lineOf(md, `${key}: 甲`))
+    }
+  })
+
+  it('天号超出行程天数：报在标题那一行，不推一个远在区间外的日期（Day 100000000 曾让 parse 抛异常）', () => {
+    for (const n of [4, 100000000]) {
+      const md = doc(`## Day ${n}\n${event('A', 'time: "09:00"', 'category: sight')}`)
+      const e = find(parse(md).diagnostics, `Day ${n} 超出了行程的 3 天`)
+      expect(e, String(n)).toMatchObject({ severity: 'error', line: lineOf(md, `## Day ${n}`) })
+    }
+    // 标题写了日期、天号却超出：以日期为准，提醒天号
+    const dated = doc(`## Day 9 · 2026-10-02\n${event('A', 'time: "09:00"', 'category: sight')}`)
+    expect(find(parse(dated).diagnostics, 'Day 9 超出了行程的 3 天')?.severity).toBe('warning')
+  })
+
+  it('不足一分钟的时长报在那个字段上，不是一条落在文件开头的 schema 错误', () => {
+    const md = doc(day1(event('A', 'time: "09:00"', 'category: sight', 'to_next: {mode: walk, minutes: 0.4}'), event('B', 'time: "10:00"', 'category: sight')))
+    const e = find(parse(md).diagnostics, '0.4')
+    expect(e).toMatchObject({ line: lineOf(md, 'to_next') })
+    expect(parse(md).diagnostics.some((d) => d.message.includes('schema'))).toBe(false)
+  })
+
+  it('跨 180° 经线的行程不误报离群：-179.99 与 +179.9 只隔零点几度', () => {
+    const md = doc(['```trip-places', '- name: 甲', '  coord: -16.85, -179.99', '- name: 乙', '  coord: -16.80, 179.95', '- name: 丙', '  coord: -17.0, 179.9', '```', ''].join('\n') + day1(event('A', 'time: "09:00"', 'category: sight', 'place: 甲')))
+    expect(parse(md).diagnostics).toEqual([])
+  })
+
+  it('缩进 1–3 格的标题照样是标题（CommonMark）—— 不会被吞进上一个事件的正文', () => {
+    const md = doc(day1(event('A', 'time: "09:00"', 'category: sight')) + 'A 的正文\n\n ## 附录 · 预算\n\n| a | b |\n')
+    const trip = parse(md).trip!
+    expect(trip.reference.map((r) => r.title)).toEqual(['预算'])
+    expect(trip.days[0]!.events[0]!.summary).toBe('A 的正文')
+  })
+
+  it('值里有裸 CR（YAML 的 "\\r"）：写回加引号，往返不变', () => {
+    const md = doc(day1(event('A', 'time: "09:00"', 'category: sight', 'notes: ["甲\\r乙"]')))
+    const trip = parse(md).trip!
+    expect(trip.days[0]!.events[0]!.notes).toEqual(['甲\r乙'])
+    expect(parse(serialize(trip)).trip).toEqual(trip)
+  })
+
+  it('表外的币种代码照收，但提醒一句 —— currency: yen 多半是想写 JPY', () => {
+    const md = doc(day1(event('A', 'time: "09:00"', 'category: sight')), 'currency: yen\n')
+    const { trip, diagnostics } = parse(md)
+    expect(trip!.currency).toBe('YEN')
+    expect(find(diagnostics, 'YEN')).toMatchObject({ severity: 'warning', line: lineOf(md, 'currency: yen') })
+    expect(parse(doc(day1(event('A', 'time: "09:00"', 'category: sight')), 'currency: 日元\n')).diagnostics).toEqual([])
+  })
+
+  it('锚点一层套一层展开过多：yaml 拦下的错误报成诊断，不抛异常', () => {
+    const bomb = ['a: &a [x, x, x, x, x, x, x, x, x, x]', ...'bcde'.split('').map((k, i) => `${k}: &${k} [${Array(10).fill(`*${'abcde'[i]}`).join(', ')}]`)]
+    const { trip, diagnostics } = parse(doc(day1(event('A', 'time: "09:00"', 'category: sight', ...bomb))))
+    expect(trip).toBeNull()
+    expect(find(diagnostics, 'YAML 展开失败')?.severity).toBe('error')
+  })
+})

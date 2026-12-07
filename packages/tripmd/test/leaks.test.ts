@@ -6,7 +6,7 @@ import { findLeaks } from '../src/leaks.ts'
 import { parse } from '../src/parse.ts'
 import { sanitize, type Secret } from '../src/sanitize.ts'
 import { serialize } from '../src/serialize.ts'
-import { makePlace, makeTrip } from './support/index.ts'
+import { makeDay, makeEvent, makePlace, makeTrip } from './support/index.ts'
 
 const md = readFileSync(join(__dirname, 'fixtures/sanitize-full.md'), 'utf8')
 const full = (): Trip => parse(md).trip!
@@ -21,6 +21,27 @@ const publicWith = (opts: { note?: string; nameEn?: string; appendix?: string; c
 const text = (value: string, loose = false, source = '来源'): Secret => ({ kind: 'text', value, source, loose })
 const money = (value: string): Secret => ({ kind: 'money', value, source: '来源' })
 const code = (value: string): Secret => ({ kind: 'code', value, source: '来源' })
+
+describe('findLeaks · 换个写法也认得出', () => {
+  const fatalIn = (note: string, secret: Secret): boolean => findLeaks(publicWith({ note }), [secret]).some((l) => l.fatal)
+
+  it('编号里夹了连字符、零宽空格、空格、括号：去掉再比', () => {
+    for (const note of ['DL-167', 'DL\u2010167', 'D L 1 6 7', 'DL\u200b167']) expect(fatalIn(`转机 ${note}`, code('DL281 · DL167')), note).toBe(true)
+    for (const note of ['LAXT2', 'LAX-T2', 'LAX (T2)']) expect(fatalIn(`从 ${note} 出发`, text('LAX T2')), note).toBe(true)
+  })
+
+  it('复合班次用箭头、加号、空格连起来：逐段找；空格只在每段都像编号时才拆', () => {
+    for (const number of ['DL281 → DL167', 'DL281->DL167', 'DL281 + DL167', 'DL281 DL167']) expect(fatalIn('转机 DL167', code(number)), number).toBe(true)
+    // 「のぞみ 1」不拆：拆出来的「のぞみ」撞上正文里的车名是常事
+    expect(findLeaks(publicWith({ note: '坐のぞみ号' }), [code('のぞみ 1')])).toEqual([])
+  })
+
+  it('民宿坐标：经度在前、四位小数（四舍五入或截断）、不带空格都认；模糊后的两位小数不算', () => {
+    const exact: Secret = { kind: 'coord', coord: [139.12345, 35.65432], source: '来源' }
+    for (const note of ['139.12345, 35.65432', '35.6543, 139.1235', '35.6543, 139.1234', '35.65432,139.12345']) expect(fatalIn(`门口 ${note}`, exact), note).toBe(true)
+    expect(findLeaks(publicWith({ note: '大概在 35.65, 139.12' }), [exact])).toEqual([])
+  })
+})
 
 describe('findLeaks · 整条链', () => {
   it('抹过的公开版一处都不命中（黑名单本身非空，断言不是空对空）', () => {
@@ -42,11 +63,47 @@ describe('findLeaks · 整条链', () => {
   })
 })
 
+describe('findLeaks · 扫哪些字段', () => {
+  it('正文字段（标题、副标题、目的地、摘要、全文、变体、导语、附录）里命中一律只提醒', () => {
+    const t = makeTrip({
+      title: '甲 UA34',
+      subtitle: '乙 UA34',
+      destination: '丙 UA34',
+      days: [makeDay({ intro: '丁 UA34', events: [makeEvent({ id: 'e', title: '戊 UA34', summary: '己 UA34', detail: '庚 UA34', variants: [{ when: '辛 UA34', body: '壬 UA34' }] })] })],
+      reference: [{ id: 'a', title: '附录', markdown: '癸 UA34' }],
+    })
+    const leaks = findLeaks(t, [code('UA34')])
+    expect(leaks.length).toBe(10)
+    expect(leaks.filter((l) => l.fatal)).toEqual([])
+  })
+
+  it('作者写的结构字段一律扫、命中致命 —— 哪个被豁免了，抹掉的值就能从那里原样发出去', () => {
+    const { trip, secrets } = sanitize(full())
+    const t = structuredClone(trip)
+    const [d1, d2] = t.days
+    const ev = d2!.events[1]!
+    ev.notes = ['UA34 柜台']
+    ev.cost = { raw: 'UA34 改签费', amount: null, optional: false }
+    d1!.legs[1]!.label = 'UA34 摆渡车'
+    d1!.legs[1]!.note = 'UA34 摆渡车'
+    t.stays[0]!.room = 'UA34 房'
+    t.stays[0]!.refund = 'UA34 前可退'
+    t.rentals[0]!.note = 'UA34 还车'
+    t.rentals[0]!.mileage = 'UA34 不限'
+    t.places.find((p) => p.category === 'sight')!.note = 'UA34 售票处'
+    t.places.find((p) => p.category === 'sight')!.name = '清水寺 UA34'
+    const fatal = findLeaks(t, secrets).filter((l) => l.value === 'UA34' && l.fatal).map((l) => l.where.split(' · ').at(-1))
+    expect(fatal.sort()).toEqual(['label', 'mileage', 'name', 'note', 'note', 'note', 'notes[0]', 'raw', 'refund', 'room'])
+  })
+})
+
 describe('findLeaks · 怎么比', () => {
   it('数字按边界匹配：票价 758 不算出现在坐标 135.7588 里，单独写的 758 才算', () => {
     expect(findLeaks(publicWith({ note: '京都站 34.9858, 135.7588' }), [money('$758')])).toEqual([])
     expect(findLeaks(publicWith({ note: '京都站 34.9858, 135.7588' }), [money('$7588')])).toEqual([]) // 小数点后面那段也不算
     expect(findLeaks(publicWith({ note: '车费 758 日元' }), [money('$758')])).toHaveLength(1)
+    expect(findLeaks(publicWith({ note: '京都站 34.9858, 135.7588' }), [money('$135')])).toEqual([]) // 小数点前面那段也不算
+    expect(findLeaks(publicWith({ note: '航班 KDL167 另一家' }), [code('DL167')])).toEqual([]) // 左边紧挨着字母：另一个编号
   })
 
   it('逗号分组的金额：¥11,220 认得出 11220，也不长出裸的 220', () => {

@@ -54,17 +54,23 @@ export interface PlaceCoord {
  * 给 `trip-places` 里还没有坐标的地点补一行 `coord:`（enrich 补坐标用）。
  *
  * 记录按解析器的方式找：只看真正的 `trip-places` 块（附录、正文里的代码示例不算），
- * 名字按 `placeKey` 比、同名取第一条（与解析器保留第一条一致），`~~~` 围栏、name 不在第一个键都照认。
- * 插在 `en` 那行之后，没有 en 就插在 `name` 之后，缩进与这条记录的键对齐。
+ * 名字按 `placeKey` 比、同名取第一条（与解析器保留第一条一致），`~~~` 围栏、name 不在第一个键都照认；
+ * 数字形态的名字（0812）按作者写的原文比，和解析器一样。
+ * 插在 `en` 的值之后，没有 en 就插在 `name` 的值之后 —— 值折成几行的，插在最后一行后面；缩进与这条记录的键对齐。
  * 已有坐标、找不到、一行写完的 `{…}` 记录跳过，并说明原因
  */
 export function setPlaceCoords(md: string, wanted: readonly PlaceCoord[]): { md: string; skipped: { name: string; why: string }[] } {
-  const records: { rec: Rec; at: Cursor }[] = []
+  const records: { rec: Rec; at: Cursor; name: string | undefined }[] = []
   for (const fence of scanSections(new DiagnosticBag(), lex(md)).placeFences) {
     if (!Array.isArray(fence.value)) continue
     fence.value.forEach((item, i) => {
       const rec = asRecord(item)
-      if (rec) records.push({ rec, at: fence.cursor.child(i) })
+      if (!rec) return
+      const at = fence.cursor.child(i)
+      const raw = rec['name']
+      // 与读取层 text 同一读法：YAML 把 0812 读成 812，名字要原文
+      const name = typeof raw === 'number' ? (at.child('name').source() ?? String(raw)) : isWritten(raw) ? String(raw) : undefined
+      records.push({ rec, at, name })
     })
   }
 
@@ -72,7 +78,7 @@ export function setPlaceCoords(md: string, wanted: readonly PlaceCoord[]): { md:
   const inserts: { after: number; text: string }[] = []
   const skipped: { name: string; why: string }[] = []
   for (const { name, coord } of wanted) {
-    const hit = records.find((r) => isWritten(r.rec['name']) && placeKey(String(r.rec['name'])) === placeKey(name))
+    const hit = records.find((r) => r.name !== undefined && placeKey(r.name) === placeKey(name))
     if (!hit) {
       skipped.push({ name, why: '在 trip-places 里找不到同名记录' })
       continue
@@ -89,7 +95,7 @@ export function setPlaceCoords(md: string, wanted: readonly PlaceCoord[]): { md:
       continue
     }
     const enKey = ['en', 'nameEn'].find((k) => isWritten(hit.rec[k]))
-    inserts.push({ after: enKey ? hit.at.lineOf(enKey) : nameLine, text: `${' '.repeat(col)}coord: ${formatLatLng(coord)}` })
+    inserts.push({ after: hit.at.lastLineOf(enKey ?? 'name'), text: `${' '.repeat(col)}coord: ${formatLatLng(coord)}` })
   }
 
   // 从后往前插，前面记录的行号才不会被移动

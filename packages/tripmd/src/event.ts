@@ -1,4 +1,4 @@
-import { FLAGS, PERIOD_ZH, type Day, type TripEvent } from '@jjj/schema'
+import { BOOKING_STATUSES, FLAGS, PERIOD_ZH, type Day, type TripEvent } from '@jjj/schema'
 import { formatMinutes } from './values.ts'
 
 /**
@@ -98,7 +98,7 @@ export function bookingState(ev: Bookable): BookingState {
 /** 角标与日历描述里的字：待办与首页「N 项待订」同一个词 */
 export const BOOKING_LABEL: Record<Exclude<BookingState, 'none'>, string> = {
   todo: FLAGS['needs-booking'].zh,
-  booked: '已预订',
+  booked: BOOKING_STATUSES.booked.zh,
 }
 
 export const todoCount = (events: readonly Bookable[]): number => events.filter((e) => bookingState(e) === 'todo').length

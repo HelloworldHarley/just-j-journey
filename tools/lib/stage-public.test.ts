@@ -51,7 +51,8 @@ describe('stagePublic', () => {
     expect(r.staged.map((t) => t.id)).toEqual(['pub'])
     expect(r.skipped).toEqual(['priv'])
     expect(JSON.parse(readFileSync(join(stage, 'manifest.json'), 'utf8'))).toEqual({ trips: [{ id: 'pub', visibility: 'public' }] })
-    expect(readdirSync(stage).sort()).toEqual(['avatar.png', 'manifest.json', 'pub', 'space.md', 'tips'])
+    // 点开头的暂存标记只给公开构建认，copyDataTree 不把它拷进产物
+    expect(readdirSync(stage).sort()).toEqual(['.jjj-public-stage', 'avatar.png', 'manifest.json', 'pub', 'space.md', 'tips'])
     expect(readdirSync(join(stage, 'pub')).sort()).toEqual(['geometry.json', 'plan.md'])
     expect(existsSync(join(stage, 'tips', 'wx.png'))).toBe(true)
   })
@@ -69,6 +70,15 @@ describe('stagePublic', () => {
     for (const f of ['pub/plan.md', 'pub/geometry.json']) {
       expect(readFileSync(join(stage, f), 'utf8'), f).not.toMatch(/777 Made Up Road|made-up-road/i)
     }
+  })
+  it('名片引用行程目录里的文件：抛错，什么都不发 —— 私密行程的原文、目录名都不能随名片出去', () => {
+    const tree = tempTree('stage-asset', {
+      'priv/plan.md': setFrontmatterScalar(setFrontmatterScalar(FIXTURE, 'id', 'priv'), 'visibility', null),
+      'priv/cover.png': 'png',
+      'space.md': '---\nname: 测试\navatar: priv/cover.png\n---\n',
+    })
+    expect(() => stagePublic(tree, stage)).toThrow('行程目录')
+    removeTrees(tree)
   })
   it('数据目录不存在：抛可读的错', () => {
     expect(() => stagePublic(join(src, 'nope'), stage)).toThrow('数据目录不存在')

@@ -46,8 +46,8 @@ export const TripPatchOpSchema = z.discriminatedUnion('op', [
     op: z.literal('set_transports'),
     eventId: z.string().min(1),
     /**
-     * 整组替换。`hide` 不写 = 沿用原值（按 traveler 对上，再按顺序）—— agent 只想补个座位号、没回传 hide，
-     * 不能因此把作者藏起的那一端重新发进公开版；明写 `hide: []` 才是要清掉
+     * 整组替换。`hide` 不写 = 沿用同一条交通原来的（起止地、班次号、乘客依次对；对不上而原来有 hide 就拒绝）——
+     * agent 只想补个座位号、没回传 hide，不能因此把作者藏起的那一端重新发进公开版；明写 `hide: []` 才是要清掉
      */
     transports: z.array(TransportSchema.extend({ hide: z.array(z.enum(TRANSPORT_ENDS)).optional() })),
   }),

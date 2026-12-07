@@ -1,7 +1,7 @@
-import { isNode, isScalar, LineCounter, parseDocument, type Document } from 'yaml'
+import { isNode, isScalar, LineCounter, parseDocument, visit, type Document } from 'yaml'
 import type { Moment } from '@jjj/schema'
 import { DiagnosticBag, suggest } from './diagnostics.ts'
-import { CURRENCY_CODES, currencyCode } from './cost.ts'
+import { CURRENCY_CODES, currencyCode, isCurrencyCode } from './cost.ts'
 import { normalizeText } from './text.ts'
 import { EVENT_ID_RE, isIsoDate, parseClock, parseDateTime, parseDurationMin, parseLatLng, parseTimeSpec, type TimeSpec } from './values.ts'
 import type { Vocab } from './vocab.ts'
@@ -31,6 +31,8 @@ export function asRecord(v: unknown): Rec | null {
 export interface Cursor {
   readonly line: number
   lineOf(key: string | number): number
+  /** 这个键的值占到的最后一行：折行的普通写法、`>` / `|` 块会跨几行（定点改写要插在它后面） */
+  lastLineOf(key: string | number): number
   child(key: string | number): Cursor
   /** 这个值在文件里的原文（标量才有）—— YAML 会把 `0812` 读成 812、`45.50` 读成 45.5，文字字段要原文 */
   source(): string | undefined
@@ -38,7 +40,7 @@ export interface Cursor {
 
 /** 没有 YAML 结构可查时的光标：一切都在这一行 */
 export function flatCursor(line: number): Cursor {
-  const c: Cursor = { line, lineOf: () => line, child: () => c, source: () => undefined }
+  const c: Cursor = { line, lineOf: () => line, lastLineOf: () => line, child: () => c, source: () => undefined }
   return c
 }
 
@@ -65,19 +67,41 @@ export function yamlOf(bag: DiagnosticBag, before: number, content: string, what
     bag.error(line, `${what} 的 YAML 语法错误：${message}`)
     return { value: null, cursor: flatCursor(before), broken: true }
   }
-  return { value: doc.toJS(), cursor: nodeCursor(doc, lineCounter, before, [], before + 1) }
+  // 值以 * 开头（`- *雨天*改走室内线`）在 YAML 里是别名，引用一个从没定义过的锚点 —— 作者想写的是一段文字。
+  // yaml 不把它算语法错误，展开时才抛；先逐个报在它自己那一行
+  let dangling = false
+  visit(doc, {
+    Alias: (_, node) => {
+      if (node.resolve(doc)) return
+      dangling = true
+      const line = before + (node.range ? lineCounter.linePos(node.range[0]).line : 1)
+      bag.error(line, `${what} 里的「*${node.source}」被 YAML 当成了别名引用`, '整段加上引号，如 `- "*雨天*改走室内线"`')
+    },
+  })
+  if (dangling) return { value: null, cursor: flatCursor(before), broken: true }
+  let value: unknown
+  try {
+    value = doc.toJS()
+  } catch (e) {
+    // 别名展开得太多（一层套一层的锚点）之类：yaml 自己拦下的，原样报
+    bag.error(before + 1, `${what} 的 YAML 展开失败：${e instanceof Error ? e.message : String(e)}`)
+    return { value: null, cursor: flatCursor(before), broken: true }
+  }
+  return { value, cursor: nodeCursor(doc, lineCounter, before, [], before + 1) }
 }
 
 function nodeCursor(doc: Document, lc: LineCounter, before: number, path: readonly (string | number)[], fallback: number): Cursor {
-  const lineAt = (p: readonly (string | number)[]): number | undefined => {
+  /** 节点的值从哪一行起（end = false）、到哪一行止（end = true；值的结束位置是开区间，往回退一个字符） */
+  const lineAt = (p: readonly (string | number)[], end = false): number | undefined => {
     const node = doc.getIn(p, true)
     const range = isNode(node) ? node.range : undefined
-    return range ? before + lc.linePos(range[0]).line : undefined
+    return range ? before + lc.linePos(end ? Math.max(range[0], range[1] - 1) : range[0]).line : undefined
   }
   const line = lineAt(path) ?? fallback
   return {
     line,
     lineOf: (key) => lineAt([...path, key]) ?? line,
+    lastLineOf: (key) => lineAt([...path, key], true) ?? line,
     child: (key) => nodeCursor(doc, lc, before, [...path, key], lineAt([...path, key]) ?? line),
     source: () => {
       const node = doc.getIn(path, true)
@@ -189,10 +213,16 @@ export const eventId: Reader<string> = (raw, fail, _notice, at) => {
   return undefined
 }
 
-/** 币种：它决定 ¥ 是哪国的钱、没带符号的金额按什么算 —— 认不出就报，不能当没写 */
-export const currency: Reader<string> = (raw, fail) => {
+/**
+ * 币种：它决定 ¥ 是哪国的钱、没带符号的金额按什么算 —— 认不出就报，不能当没写。
+ * 表外的三字母代码照收（CHF），但提醒一句：`yen` 被收成 YEN 之后，所有带符号的日元金额都掉进「另有」那一行
+ */
+export const currency: Reader<string> = (raw, fail, notice) => {
   const s = matchable(raw)
   const code = s === undefined ? undefined : currencyCode(s)
+  if (code !== undefined && !isCurrencyCode(code)) {
+    notice(`币种「${code}」不在币种表里：金额里的货币符号不会算到它头上`, `表里有 ${CURRENCY_CODES.join(' / ')}；确实是表外的币种就不用管`)
+  }
   if (code !== undefined) return code
   fail('币种代码', `可用：${CURRENCY_CODES.join(' / ')}，或它们的中文名；表外的币种写三个字母的代码`)
   return undefined
@@ -341,7 +371,8 @@ export function readRecord<F extends Fields>(bag: DiagnosticBag, at: Cursor, rec
 
   for (const key of Object.keys(rec)) {
     if (spellings.includes(key)) continue
-    const why = retired[key]
+    // 按自有键查：`constructor`、`toString` 会撞上 Object 原型，读出一个函数当成退役说明
+    const why = Object.hasOwn(retired, key) ? retired[key] : undefined
     if (why) {
       ;(why[2] === 'warning' ? bag.warn : bag.error).call(bag, at.lineOf(key), why[0], why[1])
       continue

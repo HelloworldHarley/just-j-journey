@@ -1,4 +1,4 @@
-import type { Day, Leg, Stay, TripEvent } from '@jjj/schema'
+import { BOOKING_STATUSES, type Day, type Leg, type Stay, type TripEvent } from '@jjj/schema'
 import { suggest } from './diagnostics.ts'
 import {
   clock,
@@ -144,6 +144,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
   /** 全行程的事件 id → 第一次出现的行：收藏和日历 UID 按 id 认人，重了就分不清是哪一个 */
   const seenId = new Map<string, number>()
 
+  const BEYOND_HINT = '天号从 1 数到最后一天；标题上写的日期也要落在行程区间里'
   rawDays.forEach((rd) => {
     if (rd.index < 1) {
       bag.error(rd.line, `Day ${rd.index} 的天号不对，从 1 开始数`, '第一天写 `## Day 1 · 2026-10-01`')
@@ -158,13 +159,19 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
       return
     }
     const written = rd.date?.iso ?? null
-    const byIndex = isIsoDate(start) ? addDays(start, rd.index - 1) : null
+    // 天号推出来的日期：只在行程区间里推 —— 超出的用不上，太大的天号（Day 100000000）推出来的日期 JS 都表示不了，曾让 parse 抛异常
+    const span = isIsoDate(start) && isIsoDate(end) ? daysBetween(start, end) + 1 : null
+    const beyond = span !== null && rd.index > span ? `Day ${rd.index} 超出了行程的 ${span} 天（${start} ~ ${end}）` : null
+    const byIndex = span !== null && !beyond ? addDays(start, rd.index - 1) : null
     const date = written ?? byIndex
     if (!date) {
-      bag.error(rd.line, `Day ${rd.index} 无法确定日期`, '在标题里写 `## Day 1 · 2026-10-01`，或修好 frontmatter 的 start')
+      if (beyond) bag.error(rd.line, beyond, BEYOND_HINT)
+      else bag.error(rd.line, `Day ${rd.index} 无法确定日期`, '在标题里写 `## Day 1 · 2026-10-01`，或修好 frontmatter 的 start / end')
       return
     }
-    if (!written) {
+    if (beyond) {
+      bag.warn(rd.line, beyond, BEYOND_HINT)
+    } else if (!written) {
       bag.warn(rd.line, `Day ${rd.index} 标题没有日期，已按 start 推算为 ${date}`, '建议写成 `## Day ' + rd.index + ' · ' + date + '`')
     } else if (byIndex && byIndex !== written) {
       bag.warn(
@@ -213,7 +220,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
       if (bookingConflict({ flags, booking })) {
         bag.warn(
           at.lineOf('flags'),
-          `${where}标了 needs-booking，预订块却写着「${booking!.status === 'booked' ? '已预订' : '无需预订'}」`,
+          `${where}标了 needs-booking，预订块却写着「${BOOKING_STATUSES[booking!.status].zh}」`,
           '以预订块为准；删掉 flags 里的 needs-booking',
         )
       }

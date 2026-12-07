@@ -584,7 +584,7 @@ describe('_broken 示范：每种写错都被报出', () => {
     ['error', 57, '下午三点半', '18:25'],
     ['warning', 70, '`flgs`', '`flags`'],
     ['warning', 80, 'Kery Park', 'Kerry Park'],
-    ['warning', 85, '应是 2026-10-04', '标题上的日期'],
+    ['warning', 85, '超出了行程的 3 天', '天号从 1 数到最后一天'],
     ['error', 85, '2026-10-09', null],
     ['error', 97, 'teleport', 'walk /'],
     ['warning', 97, '没有去处', 'to_next'],

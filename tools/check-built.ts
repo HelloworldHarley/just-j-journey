@@ -6,6 +6,7 @@
  *   pnpm check:built --public               公开版：抹除后的数据 + VITE_PUBLIC=1，同样构建到 dist-check
  *   pnpm check:built --base=/<repo>/        挂在哪个子路径下（缺省 /just-j-journey/，CI 传与部署同一个表达式）
  *   pnpm check:built --public --dir=apps/web/dist-public   不构建，直接验已经构建好的那份 —— CI 验的就是要上传的产物
+ *   pnpm check:built --require-browser      浏览器层跑不起来就算失败（CI 用：跳过不是通过）
  *
  * 为什么必须对产物验：dev 直接从 node_modules 加载 maplibre（worker 就躺在旁边），
  * `vite preview` 又有 SPA 回退（缺失文件回 200 + index.html）—— 两处都照不出
@@ -16,9 +17,10 @@
  *   1. 结构层（离线、必跑）：worker 产物存在；它的相对 import 全部落在 dist 里
  *      （`?url` 只拷单文件、依赖缺失的那层坑就在这里现形）；主 chunk 里真的
  *      引用了它（`setWorkerUrl` 的接线没断）。
- *   2. 浏览器层（可选）：无回退静态服务器（模拟 GitHub Pages）挂上产物，
+ *   2. 浏览器层：无回退静态服务器（模拟 GitHub Pages）挂上产物，
  *      无头 Chromium 打开地图页，断言 web worker 真的起了、瓦片请求真的发生。
- *      找不到 Chromium / playwright-core 时**明确报跳过** —— 跳过不是绿。
+ *      找不到 Chromium / playwright-core 时**明确报跳过**，结论写「未验证」而不是「正常」；带 --require-browser 时算失败。
+ * 公开版另验数据：产物里只有 public 行程，每份 plan.md 都是抹过的（publicDataProblems）。
  *
  * 浏览器层的依赖故意不进 package.json（仓库约定：Playwright 只做临时脚本）：
  *   - Chromium：自动在 ~/.cache/ms-playwright 里找，或 JJJ_CHROMIUM=<可执行文件> 指定
@@ -28,19 +30,19 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { TOOL_ROOT, dataDir, insideDir, mimeOf, readManifestIds } from '@jjj/datadir'
+import { TOOL_ROOT, dataDir, insideDir, mimeOf, readManifestIds, readTrip, strayDirs, tripDirs } from '@jjj/datadir'
+import { PLAN_FILE, isFixtureId, publicPlan } from '@jjj/tripmd'
 import { viteBuild } from './lib/build.ts'
 import { headlessChromium } from './lib/chrome.ts'
-import { die, dim, green, red, yellow } from './lib/cli.ts'
+import { die, dim, green, parseArgs, red, yellow } from './lib/cli.ts'
 import { STAGE_DIR, stagePublic } from './lib/stage-public.ts'
 
-const args = process.argv.slice(2)
-const arg = (name: string): string | undefined => args.find((a) => a.startsWith(`${name}=`))?.slice(name.length + 1)
-const isPublic = args.includes('--public')
+const args = parseArgs({ flags: ['--public', '--require-browser'], options: ['--base', '--dir'] })
+const isPublic = args.flag('--public')
 /** 挂在子路径下 —— 检查的就是这个 CI 形态（worker 那两层坑只在子路径下现形） */
-const BASE = arg('--base') ?? '/just-j-journey/'
+const BASE = args.opt('--base') ?? '/just-j-journey/'
 /** 给了 --dir 就验那份现成的产物；否则构建到独立目录，不覆盖手动 `pnpm build` 的 dist */
-const given = arg('--dir')
+const given = args.opt('--dir')
 const OUT = given ? resolve(TOOL_ROOT, given) : join(TOOL_ROOT, 'apps/web/dist-check')
 
 const fails: string[] = []
@@ -97,33 +99,55 @@ if (worker) {
 if (existsSync(join(OUT, '404.html'))) ok('产物根目录有 404.html（Cloudflare 不会把缺失文件回退成首页）')
 else bad('产物根目录没有 404.html —— Cloudflare Pages 会把任何缺失的文件回成 index.html + 200')
 
-// 订阅日历是作者自己用的，公开版不生成也不该被带进产物
+// 公开版的数据：订阅日历是作者自己用的，不该带进产物；行程必须是 build:public 抹过的那几份
 if (isPublic) {
   const hasIcs = readdirSync(join(OUT, 'data'), { recursive: true }).some((f) => String(f).endsWith('.ics'))
   if (hasIcs) bad('公开版产物里有 calendar.ics —— 订阅是作者自己用的，不该发出去')
   else ok('公开版产物里没有 calendar.ics')
+  const problems = publicDataProblems(join(OUT, 'data'))
+  if (problems.length > 0) for (const p of problems) bad(p)
+  else ok('公开版产物里的行程都是 public、都抹过')
 }
 
 // ── 浏览器层（可选）────────────────────────────────────────────
 const chromium = headlessChromium()
 const pw = await loadPlaywright()
 
-if (!chromium || !pw) {
-  console.log(
-    yellow('⚠ 浏览器层跳过') +
-      dim(
-        `（${chromium ? '' : '找不到 Chromium；'}${pw ? '' : '找不到 playwright-core；'}` +
-          `npx playwright install chromium 后用 JJJ_CHROMIUM / JJJ_PLAYWRIGHT 指定）`,
-      ),
-  )
+const skipped = !chromium || !pw
+if (skipped) {
+  const why = `${chromium ? '' : '找不到 Chromium；'}${pw ? '' : '找不到 playwright-core；'}npx playwright install chromium 后用 JJJ_CHROMIUM / JJJ_PLAYWRIGHT 指定`
+  if (args.flag('--require-browser')) bad(`浏览器层跑不起来（${why}）`)
+  else console.log(yellow('⚠ 浏览器层跳过') + dim(`（${why}）`))
 } else {
   await browserPass(pw, chromium)
 }
 
-console.log(fails.length ? red(`\n✗ ${fails.length} 项没过`) : green('\n✓ 构建产物里的地图正常'))
+// 跳过不是通过：结构层过了只说明产物的形状对，worker 起没起来、瓦片画没画要浏览器层才知道
+if (fails.length > 0) console.log(red(`\n✗ ${fails.length} 项没过`))
+else if (skipped) console.log(yellow('\n⚠ 结构层通过，浏览器层未验证 —— 地图能不能画还不知道'))
+else console.log(green('\n✓ 构建产物里的地图正常'))
 process.exit(fails.length ? 1 : 0)
 
 // ── 细节 ────────────────────────────────────────────────────────
+
+/**
+ * 公开版产物的数据目录有没有不该在的东西：manifest 之外的行程目录、不是 public 的行程、没抹过的 plan.md。
+ * 「抹过」按不动点认 —— publicPlan 对已经公开的行程不再改动一个字节，再过一遍还变，说明它是原文
+ * （直接拿 VITE_PUBLIC=1 跑 vite build、或者产物目录拷错，都会走到这里）
+ */
+function publicDataProblems(data: string): string[] {
+  const listed = new Set(readManifestIds(data))
+  const dirs = [...tripDirs(data), ...strayDirs(data).map((s) => s.dir)]
+  return dirs.flatMap((id): string[] => {
+    if (isFixtureId(id) || !listed.has(id)) return [`公开版产物里有 manifest 之外的行程目录 data/${id} —— 知道地址就能打开`]
+    const read = readTrip(data, id)
+    if (!read?.trip) return [`公开版产物里的 data/${id}/${PLAN_FILE} 解析不了`]
+    if (read.trip.visibility !== 'public') return [`公开版产物里的 ${id} 不是 visibility: public`]
+    const raw = readFileSync(join(data, id, PLAN_FILE), 'utf8')
+    if (publicPlan(read.trip).md !== raw) return [`公开版产物里的 data/${id}/${PLAN_FILE} 没抹过（再过一遍抹除规则还会变）`]
+    return []
+  })
+}
 
 /**
  * 模拟静态托管：直出、缺文件就 404 —— **绝不**回退 index.html。只听本机，路径按真实位置限制在产物目录里：
@@ -171,19 +195,17 @@ async function browserPass(pw: { chromium: { launch: (o: object) => Promise<Brow
     page.on('response', (r) => {
       if (r.status() >= 400) notFound.push(`${r.status()} ${r.url()}`)
     })
+    // 瓦片是 worker 去取的：页面自己的 performance 里看不到（那里只有瓦片集描述与字体，曾被当成瓦片数），
+    // Playwright 的请求事件连 worker 发的也算。只数 …/z/x/y.pbf —— 字体也是 .pbf（…/fonts/<字体>/0-255.pbf）
+    let tiles = 0
+    page.on('request', (r) => {
+      if (/\/\d+\/\d+\/\d+\.pbf(\?|$)/.test(r.url())) tiles++
+    })
     await page.goto(`http://127.0.0.1:${port}${BASE}#/trip/${tripId}/map`, { waitUntil: 'load' })
 
     // 条件等待而不是赌一个固定秒数：瓦片来自公网，快慢不由我们定。
     // 最多等 25 秒，两个条件都到齐就提前收工。
-    const countTiles = (): Promise<number> =>
-      page.evaluate(() =>
-        performance
-          .getEntriesByType('resource')
-          .filter((e) => /\.pbf(\?|$)|\/planet\//.test((e as { name: string }).name)).length,
-      )
-    let tiles = 0
     for (let waited = 0; waited < 25_000; waited += 500) {
-      tiles = await countTiles()
       if (page.workers().length > 0 && tiles > 0) break
       await page.waitForTimeout(500)
     }
@@ -205,11 +227,11 @@ async function browserPass(pw: { chromium: { launch: (o: object) => Promise<Brow
 
 interface Browser {
   newPage(): Promise<{
-    on(ev: string, fn: (r: { status(): number; url(): string }) => void): void
+    on(ev: 'request', fn: (r: { url(): string }) => void): void
+    on(ev: 'response', fn: (r: { status(): number; url(): string }) => void): void
     goto(url: string, o: object): Promise<unknown>
     waitForTimeout(ms: number): Promise<void>
     workers(): unknown[]
-    evaluate<T>(fn: () => T): Promise<T>
   }>
   close(): Promise<void>
 }

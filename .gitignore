@@ -8,6 +8,8 @@ dist-public/
 .env
 .env.local
 .wrangler/
+# enrich --geocode 存的待过目清单（--apply 只写它）
+.geocode/
 
 # 过程文档只留在本地：交接、设计记录、计划、审查、归档、agent 说明都不进公开仓库。
 # docs/ 下默认全部忽略，只放行写给使用者看的三份 —— 以后新增的过程文档默认不会被提交。

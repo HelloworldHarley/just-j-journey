@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Rental, Trip } from '@jjj/schema'
 import { parse } from '../src/parse.ts'
-import { adjacentLegs } from '../src/resolve.ts'
+import { adjacentLegs, legsOf } from '../src/resolve.ts'
 import { serialize } from '../src/serialize.ts'
 import { placeQuery } from '../src/values.ts'
 import { blurCoord, sanitize, type Policy } from '../src/sanitize.ts'
@@ -171,15 +171,34 @@ describe('sanitize · 住宿 / 租车 / 地点', () => {
     expect('note' in out).toBe(false)
   })
 
+  it('住宿名与地点名写得不一样：住在民宿的早上出门那段路同样去掉时长、距离与说明', () => {
+    const renamed = edit(
+      edit(edit(md, '- what: 山间小屋\n', '- what: 小屋整租\n'), 'detail: 山间小屋', 'detail: 小屋整租'),
+      'from_stay: {mode: drive, minutes: 30}',
+      'from_stay: {mode: drive, minutes: 30, km: 21, label: 出门右转下山, note: 门口是土路}',
+    )
+    const before = load(renamed)
+    const after = sanitize(before).trip
+    for (const i of [1, 2]) {
+      const opening = legsOf(before.days[i]!).opening!
+      expect(opening.durationMin, `Day ${i + 1}`).not.toBeNull()
+      const out = legsOf(after.days[i]!).opening!
+      expect(out, `Day ${i + 1}`).toMatchObject({ mode: 'drive', durationMin: null, distanceKm: null })
+      expect(absent(out, ['label', 'note']), `Day ${i + 1}`).toEqual([])
+    }
+  })
+
   it('进出民宿的那几段路去掉时长、距离与说明 —— 否则「开 90 分钟」把模糊过的位置算回来', () => {
     const before = load()
     const cabinId = before.places.find((p) => p.category === 'homestay')!.id
     const toCabin = before.days.flatMap((d) => d.legs).filter((l) => l.from === cabinId || l.to === cabinId)
     expect(toCabin.length).toBeGreaterThanOrEqual(2) // 提车 → 入住，第二天从小屋出发
+    // 带着路线的段（编码过的折线，终点就是门口）
+    for (const l of toCabin) l.geometry = '_p~iF~ps|U_ulLnnqC'
     const after = new Map(sanitize(before).trip.days.flatMap((d) => d.legs).map((l) => [l.id, l]))
     for (const l of toCabin) {
       const out = after.get(l.id)!
-      expect(out, l.id).toMatchObject({ mode: l.mode, durationMin: null, distanceKm: null })
+      expect(out, l.id).toMatchObject({ mode: l.mode, durationMin: null, distanceKm: null, geometry: null })
       expect(absent(out, ['label', 'note']), l.id).toEqual([])
     }
   })
@@ -248,11 +267,12 @@ describe('sanitize · 合法性与正文', () => {
   })
 
   it('接驳卡（引用了带 hide 的长途）的正文不进公开版：摘要、全文、注意、变体、预订块全清；没写 hide 的照留', () => {
-    const before = load()
+    const before = load(edit(md, '她的航班晚 40 分钟。\n', '她的航班晚 40 分钟。\n\n她落地后在 B 出口等我。\n'))
     const arrive = events(before).find((e) => e.detailRef === '去程')!
     const inner = events(before).find((e) => e.detailRef === '新干线')!
     // fixture 里卡都真有正文（抵达卡还有注意条目和变体），断言不是空对空
     expect(arrive.summary).not.toBe('')
+    expect(arrive.detail).not.toBe('')
     expect(arrive.notes.length).toBeGreaterThan(0)
     expect(arrive.variants.length).toBeGreaterThan(0)
     expect(inner.summary).not.toBe('')

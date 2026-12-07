@@ -47,13 +47,13 @@ function fold(line: string): string {
   return out.join('\r\n ')
 }
 
-/** 转义 TEXT 值：反斜杠、分号、逗号、换行。 */
+/** 转义 TEXT 值：反斜杠、分号、逗号、换行（CRLF、LF、单独的 CR 都算 —— 裸 CR 会把一行拆坏）。 */
 function esc(v: string): string {
   return v
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
-    .replace(/\r?\n/g, '\\n')
+    .replace(/\r\n|\r|\n/g, '\\n')
 }
 
 /** "2026-10-01" + 1105 → "20261001T182500"（浮动本地时间，配 TZID） */

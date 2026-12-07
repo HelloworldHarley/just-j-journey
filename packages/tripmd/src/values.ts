@@ -187,7 +187,8 @@ const DURATION_RE = /^(?:(\d+(?:\.\d+)?)(?:h|hr|hrs|hour|hours|小时|个小时|
  * 不是正数也返回 null：时长为 0 的路不存在。
  */
 export function parseDurationMin(raw: unknown): number | null {
-  if (typeof raw === 'number') return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : null
+  // 先取整再判正：0.4 分钟取整成 0，是一段不存在的路，要在这里认不出、由调用方报在那个字段上
+  if (typeof raw === 'number') return Number.isFinite(raw) && Math.round(raw) > 0 ? Math.round(raw) : null
   if (typeof raw !== 'string') return null
   const s = normalizeText(raw).toLowerCase().replace(/\s+/g, '')
   if (!s) return null

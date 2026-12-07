@@ -109,9 +109,11 @@ const OUTLIER_DEG = 10
 
 type Located = Place & { coord: [number, number] }
 
-/** 两点在纬度、经度上差得较多的那一维（度）—— 只用来判「远不远」，不是距离 */
-const degreesApart = (a: readonly [number, number], b: readonly [number, number]): number =>
-  Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]))
+/** 两点在纬度、经度上差得较多的那一维（度）—— 只用来判「远不远」，不是距离。经度绕一圈：-179.99 与 179.9 只隔零点几度 */
+const degreesApart = (a: readonly [number, number], b: readonly [number, number]): number => {
+  const dLng = Math.abs(a[0] - b[0])
+  return Math.max(Math.min(dLng, 360 - dLng), Math.abs(a[1] - b[1]))
+}
 
 /** 大圆距离（km），只用在提示文字里 */
 function kmApart(a: readonly [number, number], b: readonly [number, number]): number {

@@ -5,6 +5,8 @@
  */
 
 export {
+  BOOKING_STATUSES,
+  BOOKING_STATUS_KEYS,
   CATEGORIES,
   CATEGORY_KEYS,
   CONSTRAINTS,
@@ -26,7 +28,6 @@ export {
 } from './categories.ts'
 export { PERIOD_KEYS, PERIOD_ZH, type PeriodKey, type TimeKind } from './time.ts'
 export {
-  BookingSchema,
   DaySchema,
   EventSchema,
   JourneySchema,

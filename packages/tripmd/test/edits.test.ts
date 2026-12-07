@@ -51,6 +51,25 @@ describe('setPlaceCoords', () => {
     expect(skipped.map((s) => s.name)).toEqual(['甲', '乙', '丙'])
   })
 
+  it('多行的 en（折行的普通写法、> 块）：插在值的最后一行之后 —— 名字与地点 id 一个字不变', () => {
+    for (const en of ['  en: Some Very Long\n    Place Name\n', '  en: >-\n    Some Very Long\n    Place Name\n']) {
+      const md = head + places(`- name: 甲\n${en}  category: sight\n`) + day
+      const before = parse(md).trip!.places[0]!
+      const { md: out, skipped } = setPlaceCoords(md, [{ name: '甲', coord: [1, 2] }])
+      expect(skipped, en).toEqual([])
+      const after = parse(out)
+      expect(after.diagnostics, en).toEqual(parse(md).diagnostics)
+      expect(after.trip!.places[0], en).toEqual({ ...before, coord: [1, 2] })
+    }
+  })
+
+  it('数字形态的地名（0812）按作者写的认，不按 YAML 读出来的 812', () => {
+    const md = head + places('- name: 0812\n') + day.replace('place: 甲', 'place: "0812"')
+    const { md: out, skipped } = setPlaceCoords(md, [{ name: '0812', coord: [1, 2] }])
+    expect(skipped).toEqual([])
+    expect(coordOf(out, '0812')).toEqual([1, 2])
+  })
+
   it('CRLF 的文件改出来还是 CRLF', () => {
     const md = (head + places('- name: 甲\n') + day).replace(/\n/g, '\r\n')
     const { md: out } = setPlaceCoords(md, [{ name: '甲', coord: [1, 2] }])

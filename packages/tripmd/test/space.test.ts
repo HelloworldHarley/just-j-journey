@@ -78,6 +78,15 @@ describe('parseSpace', () => {
     expect(diagnostics.filter((d) => d.message.includes('相对路径'))).toHaveLength(3)
     expect(parseSpace('---\nname: A\navatar: ../me.png\n---\n').space?.avatar).toBeUndefined()
   })
+
+  it('本地资源只认图片：行程原文、路网缓存、日历不能当头像或二维码发出去', () => {
+    const { space, diagnostics } = parseSpace(
+      '---\nname: A\navatar: trip-a/plan.md\ntips:\n  - {label: 甲, image: trip-a/geometry.json}\n  - {label: 乙, image: calendar.ics}\n  - {label: 丙, image: qr.JPG}\n---\n',
+    )
+    expect(space?.avatar).toBeUndefined()
+    expect(space?.tips).toEqual([{ label: '丙', image: 'qr.JPG' }])
+    expect(diagnostics.filter((d) => d.message.includes('不是图片')).map((d) => d.severity)).toEqual(['warning', 'warning', 'warning'])
+  })
 })
 
 describe('spaceAssets', () => {

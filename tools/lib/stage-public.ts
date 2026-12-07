@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { TOOL_ROOT, copyDataFile, readGeometry, readSpace, readTrip, tripDirs, writeDataFile, writeManifest } from '@jjj/datadir'
+import { TOOL_ROOT, copyDataFile, markPublicStage, readGeometry, readSpace, readTrip, spaceAssetProblems, tripDirs, writeDataFile, writeManifest } from '@jjj/datadir'
 import {
   GEOMETRY_FILE,
   PLAN_FILE,
@@ -41,14 +41,19 @@ export interface StageResult {
 /**
  * 把数据目录变成公开版数据目录：
  *   visibility: public 的行程 → publicPlan → plan.md + 过滤后的 geometry.json
- *   space.md + 名片引用的本地文件（头像、打赏二维码 —— 二维码本来就是给别人扫的）原样拷
+ *   space.md + 名片引用的本地图片（头像、打赏二维码 —— 二维码本来就是给别人扫的）原样拷
  *   manifest 重生成；**不生成** calendar.ics；`_` 前缀目录一律不收（示范 / 负向样本）
- * 解析失败或抹净断言命中 → 抛 Error，stage 目录留着现场。
+ * 名片引用的文件有问题（spaceAssetProblems）、解析失败或抹净断言命中 → 抛 Error，stage 目录留着现场。
  */
 export function stagePublic(src: string, stage: string): StageResult {
   const dirs = tripDirs(src) // 数据目录不存在在这里就抛，带可读的消息
+  // 名片先验：它的文件原样拷，引用了行程目录里的东西就什么都不发
+  const space = readSpace(src)
+  const problems = space?.space ? spaceAssetProblems(src, space.space) : []
+  if (problems.length > 0) throw new Error(`space.md 引用的文件：\n${problems.join('\n')}`)
   rmSync(stage, { recursive: true, force: true })
   mkdirSync(stage, { recursive: true })
+  markPublicStage(stage)
   const staged: StagedTrip[] = []
   const skipped: string[] = []
   const entries: ManifestEntry[] = []
@@ -76,8 +81,7 @@ export function stagePublic(src: string, stage: string): StageResult {
   writeManifest(stage, entries)
 
   // 个人空间名片：公开版与完整版共用同一份，区别只在列出的行程。
-  // 拷贝走 copyDataFile：真实位置在数据目录外的（指出去的链接）不拷；缺文件 data:check 已经拦过，这里只管拷
-  const space = readSpace(src)
+  // 拷贝走 copyDataFile：真实位置在数据目录外的（指出去的链接）不拷
   if (space) {
     copyDataFile(src, SPACE_FILE, join(stage, SPACE_FILE))
     for (const f of space.space ? spaceAssets(space.space) : []) copyDataFile(src, f, join(stage, f))

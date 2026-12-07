@@ -14,7 +14,7 @@ import { addDays, daysBetween, parseClock, splitMinute } from './values.ts'
  * 推导优先级，每个节点都一样：
  *   1. 作者显式写的日期（`dep_date` / `arr_date` / 中转的 `arr_date`·`dep_date`）—— 锚点，后续从这里继续走
  *   2. 最终到达还接受 `arr_day_offset`（相对出发日），这是跨时区唯一能表达的方式
- *   3. 同一地点的停留：用 `wait` 时长推进。**这是唯一能正确处理超过 24 小时停留的路径**
+ *   3. 同一地点的停留：从到达时刻起用 `wait` 时长推进。**这是唯一能正确处理超过 24 小时停留的路径**
  *   4. 兜底：钟点回卷 —— 后一个时刻比前一个小就进一天
  *
  * **为什么第 4 条不够、必须留显式日期这条路：**
@@ -74,8 +74,9 @@ export function timelineDates(t: Transport, eventDate?: string): TimelineDates {
   const stops = t.stops.map((s) => ({
     // 到达中转点：这一跳在移动，可能跨时区 → 只能靠作者或钟点回卷
     arr: step(s.arrDate, s.arrTime, null),
-    // 从中转点再出发：人没挪窝，同时区 → 有 wait 就用它，能正确跨过 24 小时
-    dep: step(s.depDate, s.depTime, s.waitMin),
+    // 从中转点再出发：人没挪窝，同时区 → 有 wait 就用它，能正确跨过 24 小时。
+    // wait 从到达那一刻起算：没写到达时刻就不知道从几点起算，退回钟点回卷
+    dep: step(s.depDate, s.depTime, clockOf(s.arrTime) === null ? null : s.waitMin),
   }))
 
   let arr: string | undefined

@@ -29,7 +29,7 @@ import { formatDurationCompact, formatLatLng } from './values.ts'
 function scalar(v: string): string {
   if (v === '') return '""'
   const needsQuote =
-    /[:#{}[\],&*!|>'"%@`\\\n]/.test(v) ||
+    /[:#{}[\],&*!|>'"%@`\\\n\r]/.test(v) ||
     /^[\s-?]/.test(v) ||
     /\s$/.test(v) ||
     /^(true|false|null|yes|no|on|off|~)$/i.test(v) ||

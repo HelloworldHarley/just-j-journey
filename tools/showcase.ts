@@ -13,11 +13,11 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DEFAULT_DATA_DIR, dataDir, isDefaultDataDir, readGeometry, readTrip, writeDataFile } from '@jjj/datadir'
 import { GEOMETRY_FILE, PLAN_FILE, SHOWCASE_ID, formatDiagnostics, planLabel, publicNotices, publicPlan, serializeGeometry } from '@jjj/tripmd'
-import { bold, die, dim, green, yellow } from './lib/cli.ts'
+import { bold, die, dim, green, parseArgs, yellow } from './lib/cli.ts'
 
 const TITLE_PREFIX = '公开示范 · '
 
-const id = process.argv[2]
+const id = parseArgs({}).positional[0]
 if (!id) die('用法：JJJ_DATA_DIR=<数据目录> pnpm showcase:refresh <行程目录>')
 const src = dataDir()
 if (isDefaultDataDir(src)) die('示范行程的来源是数据仓库里的真行程，要带 JJJ_DATA_DIR（工具仓库自带的数据目录里没有真行程）')

@@ -27,7 +27,7 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '日期字符串交给 Date 只在 tripmd 的 UTC 锚定函数里发生',
-    pattern: /new Date\(\s*[^\s)]/,
+    pattern: /new Date\s*\(\s*[^\s)]|\bDate\.parse\(/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/values.ts'],
   },
@@ -52,13 +52,13 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '坐标的作者格式（纬度在前）只在一处拼',
-    pattern: /coord\[1\]\}\s*[,;]\s*\$\{[^}]*coord\[0\]|\$\{coord\[1\]\}/,
+    pattern: /\$\{\w+\[1\]\}\s*[,;]\s*\$\{[^}]*\w+\[0\]|\$\{coord\[1\]\}/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/values.ts'],
   },
   {
     rule: '民宿算不算私密只判一处',
-    pattern: /category\s*[!=]==\s*'homestay'/,
+    pattern: /category\s*[!=]==?\s*['"]homestay['"]|['"]homestay['"]\s*\]\s*\.includes/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/sanitize.ts'],
   },
@@ -70,19 +70,19 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '数据文件叫什么只在布局模块里定（其余一律用 PLAN_FILE 这些常量）',
-    pattern: /['"`](plan\.md|geometry\.json|calendar\.ics|manifest\.json|space\.md|calendar\.json)['"`]/,
+    pattern: /['"`/](plan\.md|geometry\.json|calendar\.ics|manifest\.json|space\.md|calendar\.json)['"`]/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/layout.ts'],
   },
   {
     rule: '拷贝与改名只在数据目录模块里做（真实位置越界的不拷、写入先写临时文件再改名）',
-    pattern: /\b(cpSync|copyFileSync|renameSync)\b/,
+    pattern: /\b(cpSync|copyFileSync|renameSync)\b|\b(copyFile|rename)\s*\(/,
     scope: ALL_CODE,
     home: ['packages/datadir/src/index.ts'],
   },
   {
     rule: '跨进程的环境变量不直接读写 process.env（名字与读法在 datadir 的 env.ts）',
-    pattern: /process\.env(\.|\[['"])(JJJ_DATA_DIR|JJJ_CALENDAR_TOKEN|JJJ_DEV_HOST|VITE_PUBLIC)|\b(JJJ_DATA_DIR|VITE_PUBLIC)\s*:/,
+    pattern: /process\.env(\.|\[['"])(JJJ_DATA_DIR|JJJ_CALENDAR_TOKEN|JJJ_DEV_HOST|VITE_PUBLIC)|\b(JJJ_DATA_DIR|VITE_PUBLIC)\s*:|\.(JJJ_DATA_DIR|JJJ_CALENDAR_TOKEN|JJJ_DEV_HOST)\b|\{[^}]*\b(JJJ_DATA_DIR|JJJ_CALENDAR_TOKEN|JJJ_DEV_HOST|VITE_PUBLIC)\b[^}]*\}\s*=\s*process\.env/,
     scope: ALL_CODE,
     home: [],
   },
@@ -100,7 +100,7 @@ const LOCKS: Lock[] = [
   },
   {
     rule: 'YAML 只在读取层解析（带行号的 yamlOf）',
-    pattern: /from\s*['"]yaml['"]/,
+    pattern: /from\s*['"]yaml['"]|\b(require|import)\(\s*['"]yaml['"]/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/read.ts'],
   },
@@ -118,7 +118,7 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '全角转半角只定义一次',
-    pattern: /\bfunction\s+normalizeText\b/,
+    pattern: /\bfunction\s+normalizeText\b|\b(const|let)\s+normalizeText\s*=/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/text.ts'],
   },
@@ -130,13 +130,13 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '地点 id 只在一处分配（撞了加后缀，地点表、自动建档、applyPatch 共用）',
-    pattern: /`p-\$\{|stableId\(\s*['"`]p-/,
+    pattern: /`p-\$\{|stableId\(\s*['"`]p-|['"]p-['"]\s*\+/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/values.ts'],
   },
   {
     rule: '拿去地图搜的地点名只在一处定（placeQuery）',
-    pattern: /nameEn\s*\?\?/,
+    pattern: /nameEn\s*(\?\?|\|\|)/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/values.ts'],
   },
@@ -183,7 +183,7 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '人数没写按 1 人只定一次（travelerCount）',
-    pattern: /\btravelers\s*\?\?/,
+    pattern: /\btravelers\s*(\?\?|\|\|)/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/cost.ts'],
   },
@@ -201,19 +201,19 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '一天多少分钟、一天多少毫秒只定义一次（MIN_PER_DAY、splitMinute）',
-    pattern: /\b1440\b|86_400_000/,
+    pattern: /\b1440\b|\b86_?400_?000\b|\b24\s*\*\s*60\b|\b60\s*\*\s*24\b/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/values.ts'],
   },
   {
     rule: '事件的时间种类（全天 / 时段 / 时间点 / 起止）只在 event.ts 判，别处调 isAllDay、isFuzzyTime……',
-    pattern: /timeKind\s*[!=]==/,
+    pattern: /timeKind\s*[!=]==|switch\s*\(\s*[\w.]*timeKind\s*\)|includes\(\s*[\w.]*timeKind\s*\)/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/event.ts'],
   },
   {
     rule: '订没订只判一处（bookingState：预订块优先于标记）',
-    pattern: /includes\(\s*['"]needs-booking['"]\s*\)/,
+    pattern: /(includes|indexOf)\(\s*['"]needs-booking['"]\s*\)/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/event.ts'],
   },
@@ -225,7 +225,7 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '坐标容差只定义一次（COORD_EPS）',
-    pattern: /\b1e-5\b/,
+    pattern: /\b1e-5\b|\b0\.00001\b/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/geometry.ts'],
   },
@@ -237,13 +237,13 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '长途的主交通方式只取一处（journeyMode）',
-    pattern: /transports\[0\]\??\.mode/,
+    pattern: /transports(\[0\][?!]?|\.at\(0\)\??)\.mode/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/resolve.ts'],
   },
   {
     rule: '星期的中文只有一张表',
-    pattern: /'周[一二三四五六日]'|\[\s*'一',/,
+    pattern: /['"]周[一二三四五六日]['"]|\[\s*['"]一['"],/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/values.ts'],
   },
@@ -255,13 +255,13 @@ const LOCKS: Lock[] = [
   },
   {
     rule: 'frontmatter 在哪只认一处（frontmatterEnd）',
-    pattern: /trim\(\)\s*[!=]==\s*['"]---['"]/,
+    pattern: /trim(End)?\(\)\s*[!=]==\s*['"]---['"]|startsWith\(\s*['"]---/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/lexer.ts'],
   },
   {
     rule: '颜色值只在两处：网页层的出厂配色 colors.ts、设置面板的标准色板（schema 与 tripmd 不碰颜色，其余一律走 CSS 变量）',
-    pattern: /#[0-9a-fA-F]{6}\b/,
+    pattern: /#[0-9a-fA-F]{6}\b|['\"`]#[0-9a-fA-F]{3}['\"`]|\brgba?\(\s*\d/,
     scope: ALL_CODE,
     home: ['apps/web/src/features/trip-list/SettingsSheet.tsx', 'apps/web/src/lib/colors.ts'],
   },
@@ -273,13 +273,13 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '天的标签（Day N / DN）只在 dayLabel 拼',
-    pattern: /`Day \$\{|\bDay \{|`D\$\{/,
+    pattern: /`Day \$\{|\bDay \{|`D\$\{|['"]Day ['"]\s*\+/,
     scope: ['apps/web/src'],
     home: ['apps/web/src/lib/format.ts'],
   },
   {
     rule: '列表里一天的锚点与「在列表里打开」只在 nav.ts',
-    pattern: /`day-\$\{|navigate\(\s*['"`]\.\.\/list/,
+    pattern: /`day-\$\{|navigate\(\s*['"`]\.\.\/list|['"]day-['"]\s*\+/,
     scope: ['apps/web/src'],
     home: ['apps/web/src/lib/nav.ts'],
   },
@@ -297,7 +297,7 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '窄屏断点只写一次，与 Tailwind 的 sm 同一种写法',
-    pattern: /max-width:\s*\d|\(width\s*[<>]/,
+    pattern: /(max|min)-width:\s*\d|\(width\s*[<>]/,
     scope: ['apps/web/src'],
     home: ['apps/web/src/lib/useMediaQuery.ts'],
   },
@@ -314,6 +314,18 @@ const LOCKS: Lock[] = [
     home: ['apps/web/src/features/trip-list/Sheet.tsx'],
   },
   {
+    rule: '预订状态的中文名只有一张表（schema 的 BOOKING_STATUSES：解析认它、提醒说它、卡片显示它）',
+    pattern: /['"`](已预订|无需预订)['"`]/,
+    scope: ALL_CODE,
+    home: ['packages/schema/src/categories.ts'],
+  },
+  {
+    rule: '命令行参数只有一种读法（parseArgs：两种写法都认，不认识的选项直接报错）',
+    pattern: /process\.argv/,
+    scope: ['tools'],
+    home: ['tools/lib/cli.ts'],
+  },
+  {
     rule: '「N 项待订」角标只有一个组件',
     pattern: /项\{BOOKING_LABEL|项待订/,
     scope: ['apps/web/src'],
@@ -321,7 +333,7 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '切天 / 切动线画法只看图层在不在，不问 isStyleLoaded（瓦片加载时它报 false，会吞掉操作）',
-    pattern: /\.isStyleLoaded\(/,
+    pattern: /\.isStyleLoaded\(|\bmap\.loaded\(\)/,
     scope: ['apps/web/src'],
     home: [],
   },
@@ -333,13 +345,13 @@ const LOCKS: Lock[] = [
   },
   {
     rule: 'schema 只有形状、枚举键与中文名，不写函数（规则在 tripmd，展示在网页层）',
-    pattern: /\bfunction\b/,
+    pattern: /\bfunction\b|^\s*(export\s+)?(const|let)\s+\w+\s*(:[^=]+)?=\s*(async\s*)?(\([^)]*\)|\w+)\s*(:[^=]+)?=>/m,
     scope: ['packages/schema/src'],
     home: [],
   },
   {
     rule: '「是不是自带的数据目录」按真实路径比（isDefaultDataDir），不拿字符串比',
-    pattern: /[!=]==\s*DEFAULT_DATA_DIR|DEFAULT_DATA_DIR\s*[!=]==/,
+    pattern: /[!=]==\s*DEFAULT_DATA_DIR|DEFAULT_DATA_DIR\s*[!=]==|startsWith\(\s*DEFAULT_DATA_DIR/,
     scope: ALL_CODE,
     home: [],
   },

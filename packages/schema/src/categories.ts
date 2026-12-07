@@ -156,6 +156,18 @@ export const CONSTRAINT_KINDS = [
 
 export type ConstraintKind = (typeof CONSTRAINT_KINDS)[number]
 
+// ── 预订状态 ────────────────────────────────────────────────────
+
+export const BOOKING_STATUS_KEYS = ['required', 'booked', 'none'] as const
+export type BookingStatus = (typeof BOOKING_STATUS_KEYS)[number]
+
+/** 预订块 `status` 的中文名：解析时认它，提醒里说它 */
+export const BOOKING_STATUSES: Record<BookingStatus, { zh: string }> = {
+  required: { zh: '待订' },
+  booked: { zh: '已预订' },
+  none: { zh: '无需预订' },
+}
+
 export const CONSTRAINTS: Record<ConstraintKind, { zh: string }> = {
   // 抵达/离开与交通方式无关 —— 坐火车/自驾进城同样是 arrive
   arrive: { zh: '抵达' },

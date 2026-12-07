@@ -63,6 +63,13 @@ describe('日期从时刻推导', () => {
     expect(d.arr).toBe('2026-11-23')
   })
 
+  it('中转只写了停留时长、没写到达时刻：不知道从几点起算，wait 不用，退回钟点回卷（曾因此早一天）', () => {
+    // 20:00 起飞，半夜到中转点（没写几点），停 2 小时，次日 02:00 再飞、06:00 落地
+    const d = timelineDates(t({ depTime: '20:00', arrTime: '06:00', stops: [stop({ waitMin: 120, depTime: '02:00' })] }), '2026-11-22')
+    expect(d.stops[0]!.dep).toBe('2026-11-23')
+    expect(d.arr).toBe('2026-11-23')
+  })
+
   it('作者写的日期是锚点，后续从锚点继续走', () => {
     const d = timelineDates(
       t({

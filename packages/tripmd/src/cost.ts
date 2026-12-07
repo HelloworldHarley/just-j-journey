@@ -93,9 +93,23 @@ const TIMES_AFTER = /(?<![A-Za-z])[×xX*]\s*(\d+)(?![\d.,%])/
 /** 乘数在金额前面：`2 × $49` */
 const TIMES_BEFORE = /(?<![\d.,])(\d+)\s*[×xX*]\s*$/
 const OPTIONAL = /可选|optional/i
-const FREE = /^(?:免费|free)(?:\s*\(.*\))?$/i
+const FREE = /^(?:免费|free)$/i
 /** 没带币种的金额只认「整条就是一个数」：`约 3000/人` —— 文字里夹着的数（门牌、日期、时长）一律不是钱 */
-const UNSIGNED = new RegExp(String.raw`^(?:约|大约)?\s*(${NUM})\s*(?:[/每]\s*人)?(?:\s*\(.*\))?$`)
+const UNSIGNED = new RegExp(String.raw`^(?:约|大约)?\s*(${NUM})\s*(?:[/每]\s*人)?$`)
+/** 一层括号（全角已由 normalizeText 转成半角） */
+const PAREN = /\([^()]*\)/g
+
+/**
+ * 括号外的文字：括号里是拆分、单价、说明 —— `$98（$49 × 2）` 是 98，`$300（每人 $150）` 是 300。
+ * 由内往外剥，嵌套的也剥干净；没配对的括号不剥（里面的钱照样算，多出来的那笔会被报出来）
+ */
+function outsideParens(text: string): string {
+  for (let prev = ''; prev !== text; ) {
+    prev = text
+    text = text.replace(PAREN, ' ')
+  }
+  return text.replace(/\s+/g, ' ').trim()
+}
 
 const numOf = (s: string): number => Number(s.replace(/,/g, ''))
 
@@ -145,6 +159,10 @@ const MIXED = {
   message: '里混了几种币种，不进预算统计',
   hint: '不同币种不能相加；拆开写在各自的事件或记录上',
 }
+const UNJOINED = {
+  message: '里有几笔金额没用 + 连起来，不进预算统计',
+  hint: '分项用 + 连起来，如 `门票 $25/人 + 停车 $10`；拆分、单价写进括号，如 `$98（$49 × 2）`',
+}
 const NO_CURRENCY = {
   message: '的金额没写币种，不进预算统计',
   hint: '写上符号（`$` `¥` `€`…），或在 frontmatter 写 `currency:`',
@@ -154,9 +172,10 @@ const NO_CURRENCY = {
 export const travelerCount = (t: { travelers?: number }): number => t.travelers ?? 1
 
 /**
- * 一条 cost 的金额（多人加总）与币种：
+ * 一条 cost 的金额（多人加总）与币种。只看括号外的文字（括号里是拆分与说明）：
  * - 有等号：等号后面最后一个金额是作者算好的总额
- * - 否则按 `+` 拆成分项，每项取它的第一个金额，各自乘 `× N` 与「/人」，再相加；没写钱的分项不算，币种不一样就不加
+ * - 否则按 `+` 拆成分项，每项一笔金额，各自乘 `× N` 与「/人」，再相加；没写钱的分项不算，币种不一样就不加。
+ *   一个分项里有几笔钱（`门票 $25/人，停车 $10`）不猜哪笔算数：整条不进统计，报出来
  * - 没有带币种的金额：「免费」记 0；整条就是一个数时用行程币种（D3）
  */
 export function readCost(rawInput: string, travelers: number, tripCurrency: string | undefined): CostRead {
@@ -168,12 +187,14 @@ export function readCost(rawInput: string, travelers: number, tripCurrency: stri
     ...(problem && { problem }),
   })
 
-  const eq = text.lastIndexOf('=')
-  const total = eq >= 0 ? moneyIn(text.slice(eq)).at(-1) : undefined
+  const counted = outsideParens(text)
+  const eq = counted.lastIndexOf('=')
+  const total = eq >= 0 ? moneyIn(counted.slice(eq)).at(-1) : undefined
   if (total) return read(valueOf(total), currencyOfMark(total.mark, tripCurrency))
 
-  const terms = text.split('+').flatMap((term) => {
-    const t = moneyIn(term)[0]
+  const parts = counted.split('+').map((term) => ({ term, found: moneyIn(term) }))
+  if (parts.some((p) => p.found.length > 1)) return read(null, undefined, UNJOINED)
+  const terms = parts.flatMap(({ term, found: [t] }) => {
     if (!t) return []
     const times = TIMES_AFTER.exec(term.slice(t.end))?.[1] ?? TIMES_BEFORE.exec(term.slice(0, t.start))?.[1] ?? 1
     const heads = PER_HEAD.test(term) ? travelers : 1
@@ -184,11 +205,11 @@ export function readCost(rawInput: string, travelers: number, tripCurrency: stri
     return read(terms.reduce((n, t) => n + t.amount, 0), terms[0]!.currency)
   }
 
-  if (FREE.test(text)) return read(0, tripCurrency)
-  const bare = UNSIGNED.exec(text)
+  if (FREE.test(counted)) return read(0, tripCurrency)
+  const bare = UNSIGNED.exec(counted)
   if (!bare) return read(null, undefined, NO_AMOUNT)
   if (!tripCurrency) return read(null, undefined, NO_CURRENCY)
-  return read(numOf(bare[1]!) * (PER_HEAD.test(text) ? travelers : 1), tripCurrency)
+  return read(numOf(bare[1]!) * (PER_HEAD.test(counted) ? travelers : 1), tripCurrency)
 }
 
 /** 文字里的金额数字（紧挨币种的；整条就是一个数时就是它）—— 公开版的泄露扫描拿它找票价房费 */
@@ -196,7 +217,7 @@ export function moneyTokens(raw: string): string[] {
   const text = normalizeText(raw)
   const found = moneyIn(text).flatMap((t) => (t.hi === undefined ? [t.lo] : [t.lo, t.hi]))
   if (found.length > 0) return found
-  const bare = UNSIGNED.exec(text)?.[1]
+  const bare = UNSIGNED.exec(outsideParens(text))?.[1]
   return bare === undefined ? [] : [bare]
 }
 

@@ -6,17 +6,20 @@ import { makeDay, makeTrip } from '@jjj/tripmd/test-support'
 import {
   DEFAULT_DATA_DIR,
   TOOL_ROOT,
+  assertPublicStage,
   copyDataTree,
   dataDir,
   hasDataFile,
   insideDir,
   isDefaultDataDir,
+  markPublicStage,
   planFile,
   readGeometry,
   readManifestIds,
   readSpace,
   readTrip,
   scanEntries,
+  spaceAssetProblems,
   strayDirs,
   tripDirs,
   writeDataFile,
@@ -41,6 +44,7 @@ beforeAll(() => {
     'd-trip/plan.md': planOf('somewhere-else'), // id 与目录名不一致
     '_demo/plan.md': planOf('_demo'),
     'tokyo.2027/plan.md': planOf('tokyo.2027'), // 名字不是合法 id
+    'e-trip/PLAN.md': planOf('e-trip'), // 大小写不对：macOS 上读得到、Linux 上读不到
     'images/me.png': 'png', // 名片的资源文件夹
     '.hidden/plan.md': planOf('.hidden'),
     'empty-dir': DIR,
@@ -58,8 +62,13 @@ describe('tripDirs / strayDirs', () => {
   it('行程 = 名字合法、有 plan.md、真实位置在里面；示范目录也在，按名排序', () => {
     expect(tripDirs(root)).toEqual(['_demo', 'a-trip', 'c-trip', 'd-trip'])
   })
-  it('名字不合法却有 plan.md 的单独报出来；资源文件夹、空目录、隐藏目录、指出去的链接都不算', () => {
-    expect(strayDirs(root)).toEqual(['tokyo.2027'])
+  it('看上去是行程却进不了清单的，连同原因报出来：名字不合法、PLAN.md 大小写不对、plan.md 是目录、指出去的链接；资源文件夹、空目录、隐藏目录不算', () => {
+    const stray = strayDirs(root)
+    expect(stray.map((s) => s.dir)).toEqual(['dir-plan', 'e-trip', 'escape', 'tokyo.2027'])
+    expect(stray.find((s) => s.dir === 'e-trip')!.why).toContain('PLAN.md')
+    expect(stray.find((s) => s.dir === 'escape')!.why).toContain('外面')
+    // 大小写不对的那份不当行程 —— macOS（大小写不敏感）与 Linux 上一个结果
+    expect(planFile(root, 'e-trip')).toBeNull()
   })
   it('数据目录不存在：抛可读的错，不是 ENOENT 堆栈', () => {
     expect(() => tripDirs(join(root, 'nope'))).toThrow('数据目录不存在')
@@ -105,6 +114,35 @@ describe('readGeometry / readSpace', () => {
     const linked = tempTree('linked-space', { 'space.md': { link: join(outside, 'secret.md') } })
     expect(readSpace(linked)).toBeNull()
     removeTrees(linked)
+  })
+})
+
+describe('公开版暂存标记', () => {
+  it('公开构建只认 build:public 暂存过的目录；标记是点文件，不随数据拷进产物', () => {
+    const stage = tempTree('stage-mark', { 'manifest.json': '{"trips":[]}' })
+    expect(() => assertPublicStage(stage)).toThrow('build:public')
+    markPublicStage(stage)
+    expect(() => assertPublicStage(stage)).not.toThrow()
+    const out = tempTree('stage-mark-out')
+    copyDataTree(stage, join(out, 'data'))
+    expect(readdirSync(join(out, 'data'))).toEqual(['manifest.json'])
+    removeTrees(stage, out)
+  })
+})
+
+describe('spaceAssetProblems', () => {
+  it('找不到的、放在行程目录里的（连示范与名字不合法的行程目录）都报；资源文件夹里的不报', () => {
+    const space = { name: 'x', links: [], markdown: '', avatar: 'images/me.png', tips: [
+      { label: '甲', image: 'c-trip/cover.png' },
+      { label: '乙', image: '_demo/qr.png' },
+      { label: '丙', image: 'tokyo.2027/qr.png' },
+      { label: '丁', image: 'images/nope.png' },
+    ] }
+    const problems = spaceAssetProblems(root, space)
+    expect(problems).toHaveLength(4)
+    expect(problems.filter((p) => p.includes('行程目录'))).toHaveLength(3)
+    expect(problems.find((p) => p.includes('images/nope.png'))).toContain('找不到')
+    expect(spaceAssetProblems(root, { ...space, tips: [] })).toEqual([])
   })
 })
 
@@ -167,6 +205,18 @@ describe('写与拷', () => {
     expect(readdirSync(join(root, 'c-trip')).filter((f) => f.endsWith('.tmp'))).toEqual([])
     expect(() => writeDataFile(root, 'escape/plan.md', 'x')).toThrow('数据目录外面')
     expect(readFileSync(join(outside, 'plan.md'), 'utf8')).toBe(planOf('outside'))
+  })
+  it('writeDataFile 写失败（目标是个目录）：抛错，临时文件不留下', () => {
+    expect(() => writeDataFile(root, 'empty-dir', 'x')).toThrow()
+    expect(readdirSync(root).filter((f) => f.endsWith('.tmp'))).toEqual([])
+  })
+  it('copyDataTree：名字正常、却指向目录内点开头目录的链接也不拷（按真实位置判）', () => {
+    const tree = tempTree('dot-link', { '.git/config': 'secret', 'a-trip/plan.md': planOf('a-trip') })
+    symlinkSync(join(tree, '.git'), join(tree, 'photos'))
+    const out = tempTree('dot-link-out')
+    copyDataTree(tree, join(out, 'data'))
+    expect(readdirSync(join(out, 'data'))).toEqual(['a-trip'])
+    removeTrees(tree, out)
   })
   it('scanEntries / writeManifest：只收能解析的行程，示范目录不入册', () => {
     expect(scanEntries(root)).toEqual([

@@ -162,3 +162,40 @@ describe('预留接口：add / remove / move', () => {
     expect(r.trip).toBe(trip) // 第一条也没生效
   })
 })
+
+describe('全仓审查（2026-12）', () => {
+  // 一段往返写成一条：去程藏出发端、返程藏到达端。合成数据
+  const HIDDEN = [
+    '---', 'id: t', 'title: T', 'destination: X', 'timezone: UTC', 'start: 2026-11-20', 'end: 2026-11-20', '---', '',
+    '## 长途', '', '```trip-transports', '- what: 往返', '  transports:',
+    '    - {mode: flight, number: AA1, from: 甲, to: 乙, hide: from, dep_time: "08:00", arr_time: "11:00"}',
+    '    - {mode: flight, number: AA2, from: 乙, to: 甲, hide: to, dep_time: "18:00", arr_time: "21:00"}',
+    '```', '', '## Day 1 · 2026-11-20', '', '### 出发', '', '```trip-event', 'time: "08:00"', 'category: flight', 'detail: 往返', '```', '',
+  ].join('\n')
+  const hidden = parse(HIDDEN).trip!
+  const event = hidden.days[0]!.events[0]!.id
+  const [go, back] = hidden.journeys[0]!.transports as [Trip['journeys'][number]['transports'][number], Trip['journeys'][number]['transports'][number]]
+  const unhidden = (t: typeof go) => ({ ...t, hide: undefined })
+
+  it('set_transports 没回传 hide：按是不是同一条交通沿用，调换顺序也跟着各自的交通走', () => {
+    const r = applyPatch(hidden, [{ op: 'set_transports', eventId: event, transports: [unhidden({ ...back, seat: '1A' }), unhidden(go)] }])
+    expect(r.ok).toBe(true)
+    expect(r.trip.journeys[0]!.transports.map((t) => [t.number, t.hide])).toEqual([['AA2', ['to']], ['AA1', ['from']]])
+  })
+
+  it('set_transports 没回传 hide、又对不上原来任何一条：拒绝，要求写明 —— 不能把藏起的那一端挪到别的交通上', () => {
+    const r = applyPatch(hidden, [{ op: 'set_transports', eventId: event, transports: [unhidden({ ...back, number: 'BB9', from: '丙' })] }])
+    expect(r.ok).toBe(false)
+    expect(r.diagnostics[0]!.message).toContain('写明 hide')
+  })
+
+  it('文字改不了结构：标题里的换行、正文里 # 开头的行会被读成新的事件 —— 整批拒绝', () => {
+    const block = '```trip-event\ntime: "13:00"\ncategory: food\n```'
+    // 标题后面紧跟着它自己的块，所以夹带的是「块 + 新标题」；正文在块后面，夹带的是「新标题 + 块」
+    for (const fields of [{ title: `午餐\n${block}\n### 偷渡` }, { summary: `好吃\n\n### 偷渡\n${block}` }]) {
+      const r = applyPatch(trip, [{ op: 'update_event', eventId: meal().id, fields }])
+      expect(r.ok, JSON.stringify(fields)).toBe(false)
+      expect(r.diagnostics[0]!.message, JSON.stringify(fields)).toContain('结构')
+    }
+  })
+})

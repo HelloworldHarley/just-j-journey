@@ -112,17 +112,25 @@ export function parseSpace(src: string): SpaceParseResult {
   return { space, diagnostics: bag.sorted() }
 }
 
+/** 名片能引用的本地图片 —— 与数据目录的 MIME 表（@jjj/datadir 的 mimeOf）认的图片同一组 */
+const IMAGE = /\.(?:png|jpe?g|webp|svg)$/i
+
 /**
- * 名片里的一个资源路径 → 规范形态。http(s) 地址原样；本地路径必须相对数据目录、不许越界：
+ * 名片里的一个资源路径 → 规范形态。http(s) 地址原样；本地路径必须相对数据目录、不许越界、必须是图片：
  * `./avatar.png` 规范成 `avatar.png`（否则 dev 的白名单按字面比对不上，构建却照拷，两边不一致），
  * 绝对路径、`..` 段、反斜杠一律拒掉并警告 —— `../me.png` 曾经过了 data:check，
- * 暂存时被拷到数据目录外面，线上是一张裂图。返回 null 表示拒绝
+ * 暂存时被拷到数据目录外面，线上是一张裂图。不是图片的同样拒掉：名片的文件原样进公开版，
+ * `avatar: <行程>/plan.md` 曾把私密行程的原文拷了出去，还盖掉了公开行程抹过的那份。返回 null 表示拒绝
  */
 function assetPath(bag: DiagnosticBag, line: number, raw: string, what: string): string | null {
   if (isAbsoluteUrl(raw)) return raw
   const segs = raw.split('/').filter((s) => s !== '' && s !== '.')
   if (raw.startsWith('/') || raw.includes('\\') || segs.includes('..') || segs.length === 0) {
     bag.warn(line, `${what}「${raw}」必须是数据目录里的相对路径（不能以 / 开头、不能有 ..），已忽略`, '写成 `avatar.png` 或 `tips/wechat.png`')
+    return null
+  }
+  if (!IMAGE.test(raw)) {
+    bag.warn(line, `${what}「${raw}」不是图片（只认 png / jpg / webp / svg），已忽略`, '名片只引用图片，它会原样进公开版')
     return null
   }
   return segs.join('/')

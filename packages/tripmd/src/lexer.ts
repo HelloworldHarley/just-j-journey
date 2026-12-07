@@ -95,7 +95,8 @@ export function lex(src: string): Token[] {
       continue
     }
 
-    const heading = /^(#{1,6})\s+(.*)$/.exec(text)
+    // CommonMark：最多缩进 3 格仍是标题（4 格是缩进代码块）—— ` ## 附录` 曾被当成正文吞进上一个事件
+    const heading = /^ {0,3}(#{1,6})\s+(.*)$/.exec(text)
     if (heading) {
       tokens.push({
         kind: 'heading',

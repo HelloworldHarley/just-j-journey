@@ -54,8 +54,38 @@ describe('+ 连接的分项相加', () => {
     expect(r.cost.amount).toBeNull()
     expect(r.problem?.message).toContain('币种')
   })
-  it('不用 + 连的多个金额仍只取第一个（括号里的单价、换算不重复计）', () => {
+})
+
+describe('括号里是拆分与说明，不计入', () => {
+  it('总价后面括号里的单价、乘数、「每人」都不再乘一遍', () => {
+    expect(amountOf('$98（$49 × 2）', 'USD').amount).toBe(98)
+    expect(amountOf('两晚 $340（$170/晚 × 2）', 'USD').amount).toBe(340)
+    expect(amountOf('$300（每人 $150）', 'USD').amount).toBe(300)
+    expect(amountOf('$98 ($49 x 2)', 'USD').amount).toBe(98)
     expect(amountOf('两晚 $300（$150/晚）', 'USD').amount).toBe(300)
+  })
+  it('括号外的「/人」「× N」照乘；括号里的等号不是总额', () => {
+    expect(amountOf('约 $70/人（含小费 $10）', 'USD').amount).toBe(140)
+    expect(amountOf('$98（= $49 × 2）', 'USD').amount).toBe(98)
+    expect(amountOf('$100（含税（8%）$8）', 'USD').amount).toBe(100)
+  })
+  it('括号里的 + 不拆分项；分项后面的括号同样不计', () => {
+    expect(amountOf('$98（$49 + $49）', 'USD').amount).toBe(98)
+    expect(amountOf('门票 $25/人 + 停车 $10（一天）', 'USD').amount).toBe(60)
+  })
+})
+
+describe('括号外几笔金额没用 + 连起来：不认，并说明原因', () => {
+  it('逗号、箭头隔开的几笔钱不猜哪个算数', () => {
+    for (const raw of ['门票 $25/人，停车 $10', '$49 × 2 → $98', '$30 + 停车 $10 起，过夜 $25']) {
+      const r = readCost(raw, 2, 'USD')
+      expect(r.cost.amount, raw).toBeNull()
+      expect(r.problem?.hint, raw).toContain('+')
+    }
+  })
+  it('区间、前后都写了币种的一笔钱仍是一笔', () => {
+    expect(amountOf('$250–$400', 'USD').amount).toBe(325)
+    expect(amountOf('$30 USD', 'USD').amount).toBe(30)
   })
 })
 

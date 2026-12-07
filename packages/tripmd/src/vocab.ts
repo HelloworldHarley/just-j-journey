@@ -1,5 +1,6 @@
 import {
-  BookingSchema,
+  BOOKING_STATUSES,
+  BOOKING_STATUS_KEYS,
   CATEGORIES,
   CATEGORY_KEYS,
   CONSTRAINTS,
@@ -271,14 +272,7 @@ export const TRANSPORT_MODE: Vocab<TransportMode> = vocab('mode', TRANSPORT_MODE
 
 export const CONSTRAINT_KIND: Vocab<ConstraintKind> = vocab('kind', CONSTRAINT_KINDS, {}, labelsOf(CONSTRAINTS))
 
-export const BOOKING_STATUS = vocab('status', BookingSchema.shape.status.options, {
-  需预订: 'required',
-  待订: 'required',
-  已预订: 'booked',
-  已订: 'booked',
-  无需预订: 'none',
-  不用订: 'none',
-})
+export const BOOKING_STATUS = vocab('status', BOOKING_STATUS_KEYS, { 需预订: 'required', 已订: 'booked', 不用订: 'none' }, labelsOf(BOOKING_STATUSES))
 
 export const VISIBILITY: Vocab<Visibility> = vocab('visibility', VISIBILITIES, { 公开: 'public', 私有: 'private' })
 

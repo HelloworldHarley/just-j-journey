@@ -16,25 +16,24 @@
  *      文件被 gitignore —— 重新生成零成本，不值得进版本库吃 DTSTAMP 抖动的 diff）
  */
 import { join } from 'node:path'
-import { dataDir, hasDataFile, isDefaultDataDir, readGeometry, readSpace, readTrip, strayDirs, tripDirs, writeDataFile, writeManifest } from '@jjj/datadir'
+import { dataDir, isDefaultDataDir, readGeometry, readSpace, readTrip, spaceAssetProblems, strayDirs, tripDirs, writeDataFile, writeManifest } from '@jjj/datadir'
 import {
   CALENDAR_FILE,
   SPACE_FILE,
   formatDiagnostics,
   mergeGeometry,
   mustFailToParse,
-  spaceAssets,
   summarize,
   toIcs,
   type ManifestEntry,
 } from '@jjj/tripmd'
 import type { Trip } from '@jjj/schema'
-import { bold, die, dim, green, red, yellow } from './lib/cli.ts'
+import { bold, die, dim, green, parseArgs, red, yellow } from './lib/cli.ts'
 
 const DATA = dataDir()
 if (!isDefaultDataDir(DATA)) console.log(dim(`数据目录 ${DATA}`))
 
-const only = process.argv[2]
+const only = parseArgs({}).positional[0]
 
 let all: string[]
 try {
@@ -44,15 +43,17 @@ try {
 }
 const dirs = all.filter((d) => (only ? d === only : true))
 
-if (dirs.length === 0) die(only ? `找不到行程 "${only}"` : '数据目录里没有任何行程目录')
+if (only && dirs.length === 0) die(`找不到行程 "${only}"`)
+// 还没有行程的数据目录（刚建好、只有名片）是正常的：照样校验 space.md、写一份空清单
+if (dirs.length === 0) console.log(yellow('数据目录里还没有行程'))
 
 let failed = 0
 const manifest: ManifestEntry[] = []
 
-// 有 plan.md、名字却不是合法 id 的目录：它进不了任何清单、链接也拼不出来 —— 静默跳过就是丢了一份行程
+// 看上去是行程却进不了清单的目录（名字不合法、PLAN.md 大小写不对、指出去的链接）—— 静默跳过就是丢了一份行程
 if (!only) {
-  for (const d of strayDirs(DATA)) {
-    console.error(red(`✗ ${d}：目录名不是合法的行程 id（只能有字母、数字、_ 和 -），这份行程不会出现在任何地方`))
+  for (const { dir, why } of strayDirs(DATA)) {
+    console.error(red(`✗ ${dir}：${why}，这份行程不会出现在任何地方`))
     failed++
   }
 }
@@ -136,11 +137,11 @@ if (spaceFile) {
     console.error(red('✗ space.md 解析失败'))
     failed++
   } else {
-    // 名片引用的本地文件（头像、打赏二维码）必须在数据目录里，否则线上是一张裂图；
+    // 名片引用的本地文件（头像、打赏二维码）：找不到、放在行程目录里都不行（规则见 spaceAssetProblems）；
     // 绝对 URL 不在名单里 —— 远程头像是作者自己的选择，这里管不到也不该管
-    const missing = spaceAssets(space).filter((f) => !hasDataFile(DATA, f))
-    if (missing.length > 0) {
-      console.error(red(`✗ space.md 引用的文件在数据目录里找不到：${missing.join(', ')}`))
+    const problems = spaceAssetProblems(DATA, space)
+    if (problems.length > 0) {
+      for (const p of problems) console.error(red(`✗ space.md 引用的文件${p}`))
       failed++
     } else {
       console.log(`${green('✓')} ${bold(SPACE_FILE)} ${dim(`${space.name}${space.handle ? ` @${space.handle}` : ''} · ${space.links.length} 个链接 · ${space.tips.length} 个打赏入口`)}`)

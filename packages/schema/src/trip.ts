@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CATEGORY_KEYS, CONSTRAINT_KINDS, FLAG_KEYS, TRANSPORT_MODES } from './categories.ts'
+import { BOOKING_STATUS_KEYS, CATEGORY_KEYS, CONSTRAINT_KINDS, FLAG_KEYS, TRANSPORT_MODES } from './categories.ts'
 import { PERIOD_KEYS, TIME_KINDS } from './time.ts'
 
 /**
@@ -38,7 +38,7 @@ export const VariantSchema = z.object({
 })
 
 export const BookingSchema = z.object({
-  status: z.enum(['required', 'booked', 'none']),
+  status: z.enum(BOOKING_STATUS_KEYS),
   deadline: z.string().regex(iso).optional(),
   note: z.string().optional(),
 })

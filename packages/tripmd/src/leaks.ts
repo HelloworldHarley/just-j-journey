@@ -18,8 +18,9 @@ import { formatLatLng } from './values.ts'
  *   金额里抠出来的裸数字（5000 撞上当场的套餐价很正常）、硬约束的自由文本（loose）
  * 宁可提醒不误杀：致命会挡住构建，而作者未必改得掉那一处。
  *
- * 比对前统一写法：全角半角、大小写、连续空白；编号另按去掉空白比一遍（DL 167 = dl167），数字按边界匹配
- * （票价 758 不算出现在坐标 135.7588 里）。
+ * 比对前统一写法：全角半角、大小写、连续空白；编号与带数字的值另按去掉分隔符比一遍（DL-167 = DL 167 = dl167，
+ * LAX (T2) = LAX T2），数字按边界匹配（票价 758 不算出现在坐标 135.7588 里）。民宿坐标连同经纬互换、四位小数的写法一起找。
+ * 已知缺口：换了措辞的地址（Made-Up Rd）、备注里抠出来的一截（取车码）认不出 —— 按词拆开找，误报会多到没法用。
  */
 export interface Leak {
   /** 命中的黑名单值（完整版里的原文） */
@@ -44,7 +45,7 @@ export const PROSE_FIELDS: ReadonlySet<string> = new Set([
   'markdown',
 ])
 
-/** 不是作者写的字：id 与指针（由名字派生）、日期时刻、枚举、颜色、时区、几何。不扫 */
+/** 不是作者写的字：id 与指针（由名字派生）、日期时刻、枚举、时区、几何、图标。不扫 */
 const MACHINE_FIELDS: ReadonlySet<string> = new Set([
   'id',
   'placeId',
@@ -71,7 +72,6 @@ const MACHINE_FIELDS: ReadonlySet<string> = new Set([
   'category',
   'flags',
   'hide',
-  'color',
   'geometry',
   'icon',
 ])
@@ -83,7 +83,8 @@ const NONE: ReadonlySet<string> = new Set()
 export function scanForm(s: string): string {
   return s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 }
-const compact = (form: string): string => form.replace(/ /g, '')
+/** 编号里常见的分隔：空白、零宽字符、各种连字符、下划线、中点、括号 —— 去掉再比 */
+const compact = (form: string): string => form.replace(/[\s\u200b-\u200d\ufeff\-\u2010-\u2015\u2212_·・()]/g, '')
 
 /** 宽度：汉字等全角字符算 2 —— 两个汉字（「上海」）的特异性和四个字母相当 */
 function width(s: string): number {
@@ -96,13 +97,15 @@ const MIN_WIDTH = 3
 /** 够特异才致命：带数字的编号，或足够长的文字 */
 const specific = (form: string): boolean => width(form) >= 5 || /\d/.test(form)
 
-/** 编号的复合写法：「DL281 · DL167」「KE 882 / KE 41」 */
-const CODE_SEPARATORS = /[·・,，、/|;；]+/
+/** 编号的复合写法：「DL281 · DL167」「KE 882 / KE 41」「DL281 → DL167」「DL281 + DL167」 */
+const CODE_SEPARATORS = /(?:[·・,，、/|;；→+]|->)+/
+/** 单个班次编号的样子：两三个字母 + 数字。空格隔开的几段只有每段都长这样才拆（「DL281 DL167」拆，「のぞみ 1」不拆） */
+const CODE_WORD = /^[a-z]{1,3}\d{1,5}$/i
 
 interface Needle {
   form: string
-  /** 编号：另按去掉空白比一遍 */
-  code: boolean
+  /** 编号与带数字的值：另按去掉分隔符比一遍 */
+  compactable: boolean
   /** 结构字段里命中算致命 */
   strict: boolean
   secret: Secret
@@ -114,15 +117,21 @@ function needles(secrets: readonly Secret[]): Needle[] {
     const form = scanForm(raw)
     if (width(form) < MIN_WIDTH) return
     const strict = !loose && !(secret.kind !== 'coord' && secret.loose) && specific(form)
-    out.push({ form, code: secret.kind === 'code', strict, secret })
+    out.push({ form, compactable: secret.kind === 'code' || /\d/.test(form), strict, secret })
   }
   for (const s of secrets) {
     if (s.kind === 'coord') {
-      add(formatLatLng(s.coord), s)
+      for (const form of coordForms(s.coord)) add(form, s)
       continue
     }
     add(s.value, s)
-    if (s.kind === 'code') for (const part of s.value.split(CODE_SEPARATORS)) add(part, s)
+    if (s.kind === 'code') {
+      for (const part of s.value.split(CODE_SEPARATORS)) {
+        add(part, s)
+        const words = part.trim().split(/\s+/)
+        if (words.length > 1 && words.every((w) => CODE_WORD.test(w))) for (const w of words) add(w, s)
+      }
+    }
     // 票价房费里的数单独再找一遍（只提醒）：正文里常换个写法提到同一笔钱。太短的数由 add 按宽度滤掉
     if (s.kind === 'money') {
       for (const n of moneyTokens(s.value)) {
@@ -132,6 +141,24 @@ function needles(secrets: readonly Secret[]): Needle[] {
     }
   }
   return out
+}
+
+/**
+ * 民宿坐标在文字里的写法：纬度在前（作者的写法）或经度在前（GeoJSON 顺序，抄反了）；
+ * 原精度，或四位小数（约 10 米 —— 四舍五入与截断各一份）。两位小数是公开版模糊后的值，不在其中
+ */
+function coordForms([lng, lat]: [number, number]): string[] {
+  const [lngR, lngT] = decimals(lng, 4)
+  const [latR, latT] = decimals(lat, 4)
+  const variants: [number, number][] = [[lng, lat], [lngR, latR], [lngT, latT]]
+  return [...new Set(variants.flatMap(([x, y]) => [formatLatLng([x, y]), formatLatLng([y, x])]))]
+}
+
+/** 截到小数点后 d 位：[四舍五入, 截断]，按十进制算（139.12345 → 139.1235 / 139.1234，不受二进制误差影响） */
+function decimals(n: number, d: number): [number, number] {
+  const [int, frac = ''] = String(n).split('.')
+  if (frac.length <= d) return [n, n]
+  return [Number(`${Math.round(Number(`${n}e${d}`))}e-${d}`), Number(`${int}.${frac.slice(0, d)}`)]
 }
 
 const ALNUM = /[a-z0-9]/
@@ -158,7 +185,7 @@ function containsBounded(hay: string, needle: string): boolean {
 
 function hit(text: string, n: Needle): boolean {
   if (containsBounded(text, n.form)) return true
-  return n.code && containsBounded(compact(text), compact(n.form))
+  return n.compactable && containsBounded(compact(text), compact(n.form))
 }
 
 /** 列表里每一项怎么称呼 —— 报错位置要让作者一眼找到，而不是 days[2].events[0] */

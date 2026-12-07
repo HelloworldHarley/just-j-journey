@@ -14,12 +14,12 @@
  */
 import { dataDir } from '@jjj/datadir'
 import { viteBuild } from './lib/build.ts'
-import { bold, die, dim, green, yellow } from './lib/cli.ts'
+import { bold, die, dim, green, parseArgs, yellow } from './lib/cli.ts'
 import { STAGE_DIR, stagePublic, type StageResult } from './lib/stage-public.ts'
 
-const args = process.argv.slice(2)
-const stageOnly = args.includes('--stage-only')
-const base = args.find((a) => a.startsWith('--base='))?.slice('--base='.length)
+const args = parseArgs({ flags: ['--stage-only'], options: ['--base'] })
+const stageOnly = args.flag('--stage-only')
+const base = args.opt('--base')
 const OUT = 'dist-public'
 
 const src = dataDir()

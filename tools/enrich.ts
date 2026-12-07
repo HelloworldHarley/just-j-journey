@@ -3,8 +3,8 @@
  * enrich 管道 —— 补两样地图自己算不出来的东西：真实路网 polyline、缺失的地点坐标。
  *
  *   pnpm enrich <dir>                    算路线，写 <dir>/geometry.json（需 ORS_API_KEY）
- *   pnpm enrich <dir> --geocode          查缺坐标，打印清单，**不写任何东西**
- *   pnpm enrich <dir> --geocode --apply  你过目之后，把 coord 写回 plan.md
+ *   pnpm enrich <dir> --geocode          查缺坐标，打印清单、存一份待过目的清单，**不写 plan.md**
+ *   pnpm enrich <dir> --geocode --apply  你过目之后，把**那份清单**写回 plan.md（不再重新查）
  *
  * 两条硬规矩：
  *
@@ -13,7 +13,7 @@
  *    地点坐标一改，旧路线自动失效，绝不会出现「线还连着旧位置」。
  * 2. **运行时零 API 调用**是地图的硬约束。所有网络请求只发生在这个离线工具里。
  */
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TRANSPORTS, type Place, type TransportMode, type Trip } from '@jjj/schema'
 import {
@@ -33,7 +33,7 @@ import {
   type GeometryRecord,
 } from '@jjj/tripmd'
 import { TOOL_ROOT, dataDir, isDefaultDataDir, planFile, readGeometry, readTrip, writeDataFile } from '@jjj/datadir'
-import { bold, die, dim, green, red, sleep, yellow } from './lib/cli.ts'
+import { bold, die, dim, green, parseArgs, red, sleep, yellow } from './lib/cli.ts'
 
 const DATA = dataDir()
 if (!isDefaultDataDir(DATA)) console.log(dim(`数据目录 ${DATA}`))
@@ -59,15 +59,10 @@ function secret(name: string): string | undefined {
 
 // ── 入口 ────────────────────────────────────────────────────────
 
-const args = process.argv.slice(2)
-const flags = new Set(args.filter((a) => a.startsWith('--')))
-const dir = args.find((a) => !a.startsWith('--'))
-
-for (const f of flags) {
-  if (f !== '--geocode' && f !== '--apply') die(`不认识的选项 ${f}（只有 --geocode 和 --apply）`)
-}
+const args = parseArgs({ flags: ['--geocode', '--apply'] })
+const dir = args.positional[0]
 if (!dir) die('用法：pnpm enrich <行程目录> [--geocode] [--apply]')
-if (flags.has('--apply') && !flags.has('--geocode')) {
+if (args.flag('--apply') && !args.flag('--geocode')) {
   die('--apply 只跟 --geocode 一起用（路线本来就直接写 geometry.json）')
 }
 
@@ -211,9 +206,22 @@ interface Hit {
   doubt: string
 }
 
-async function geocode(trip: Trip, apply: boolean): Promise<void> {
+/** 存下来待过目的一条：地点按名字认（plan.md 里的写法），坐标原样 */
+type Reviewed = Omit<Hit, 'place'> & { name: string }
+
+/**
+ * 过目过的那份清单：--geocode 查完存在这里，--apply 只读它、不再查 —— 写进 plan.md 的必须是你看过的那份
+ * （隔一会儿再查，Nominatim 给的可以不一样）。放在工具仓库里、不进 git；写完就删，下次写之前必须重新查、重新过目
+ */
+const REVIEW_FILE = join(TOOL_ROOT, '.geocode', `${dir}.json`)
+
+/** 坐标取四位小数（约 10 米）—— 打印给人看的与写进 plan.md 的是同一个值 */
+const coordOf = (h: { lat: number; lng: number }): [number, number] => [Number(h.lng.toFixed(4)), Number(h.lat.toFixed(4))]
+
+async function geocode(trip: Trip): Promise<void> {
   const missing = missingCoords(trip)
   if (missing.length === 0) {
+    rmSync(REVIEW_FILE, { force: true })
     console.log(`${green('✓')} ${dir} 没有缺坐标的地点`)
     return
   }
@@ -245,32 +253,46 @@ async function geocode(trip: Trip, apply: boolean): Promise<void> {
     console.log(
       `${mark} ${bold(place.name)} ${dim(`← ${hit.query}`)}\n` +
         `    ${hit.display}\n` +
-        `    ${bold(`${hit.lat.toFixed(4)}, ${hit.lng.toFixed(4)}`)}` +
+        `    ${bold(formatLatLng(coordOf(hit)))}` +
         (hit.doubt ? yellow(`   ${hit.doubt}`) : ''),
     )
   }
 
-  if (!apply) {
-    console.log(
-      dim(
-        `\n什么都没写。核对无误后：pnpm enrich ${dir} --geocode --apply\n` +
-          '（带 ⚠ 的建议先在地图上确认 —— 偏 20 公里的点比没有点更糟）',
-      ),
-    )
-    return
-  }
+  const reviewed: Reviewed[] = hits.map(({ place, ...h }) => ({ ...h, name: place.name }))
+  mkdirSync(join(TOOL_ROOT, '.geocode'), { recursive: true })
+  writeFileSync(REVIEW_FILE, JSON.stringify({ plan: mdPath, hits: reviewed }, null, 2) + '\n')
+  console.log(
+    dim(
+      `\nplan.md 没动。核对无误后：pnpm enrich ${dir} --geocode --apply —— 写的就是上面这份，不再重新查\n` +
+        '（带 ⚠ 的建议先在地图上确认 —— 偏 20 公里的点比没有点更糟）',
+    ),
+  )
+}
 
+/** 把过目过的那份清单写回 plan.md。不联网 */
+function applyReviewed(): void {
+  let saved: { plan?: unknown; hits?: Reviewed[] } | null = null
+  try {
+    saved = JSON.parse(readFileSync(REVIEW_FILE, 'utf8'))
+  } catch {
+    saved = null
+  }
+  // 清单是给这一份 plan.md 查的：换了数据目录（JJJ_DATA_DIR）的同名行程不能拿来用
+  if (!saved || saved.plan !== mdPath || !Array.isArray(saved.hits)) {
+    die(`没有这份行程过目过的清单 —— 先跑 pnpm enrich ${dir} --geocode，看过结果再 --apply`)
+  }
   // 落在行程范围外的几乎必然是同名的另一个地方（Asadero Sinaloa 匹配到了墨西哥）。
   // 工具既然已经知道它不对，就不该把它写进 plan.md —— 剩下的 ⚠ 是判断题，交给人。
-  const ok = hits.filter((h) => !h.doubt.includes('落在行程范围之外'))
-  for (const h of hits) {
+  const ok = saved.hits.filter((h) => !h.doubt.includes('落在行程范围之外'))
+  for (const h of saved.hits) {
     if (!ok.includes(h)) {
-      console.log(yellow(`\n跳过 ${bold(h.place.name)}：${h.display.split(',').slice(-2).join(',').trim()}`))
+      console.log(yellow(`\n跳过 ${bold(h.name)}：${h.display.split(',').slice(-2).join(',').trim()}`))
       console.log(dim('    离行程太远，几乎肯定是同名的另一个地方。要用就自己在 plan.md 里填'))
     }
   }
   if (ok.length === 0) die('没有可写入的结果')
   writeCoords(ok)
+  rmSync(REVIEW_FILE)
 }
 
 /** 行程已有坐标的包络框，四周放宽 0.5° 后当 Nominatim 的软偏置窗口 */
@@ -372,9 +394,9 @@ function judge(
  * 在哪条记录、哪一行插 `coord:` 由 tripmd 的 `setPlaceCoords` 按解析器的读法定位（附录里的代码示例不会被误改）。
  * 写完立刻重新 parse 验证 —— 解析器是唯一的验证器；不通过就一个字节都不落盘。
  */
-function writeCoords(hits: Hit[]): void {
+function writeCoords(hits: Reviewed[]): void {
   const before = readFileSync(mdPath, 'utf8')
-  const wanted = hits.map((h) => ({ name: h.place.name, coord: [Number(h.lng.toFixed(4)), Number(h.lat.toFixed(4))] as [number, number] }))
+  const wanted = hits.map((h) => ({ name: h.name, coord: coordOf(h) }))
   const { md: after, skipped } = setPlaceCoords(before, wanted)
   for (const s of skipped) console.log(yellow(`⚠ ${s.name}：${s.why}，跳过`))
   const written = wanted.filter((w) => !skipped.some((s) => s.name === w.name))
@@ -399,8 +421,9 @@ function writeCoords(hits: Hit[]): void {
 // 放在文件末尾是必须的，不是风格：顶层 await 会在上方那些 `const`（COARSE）
 // 初始化之前就跑完，写在前面必然撞 TDZ。
 
-if (flags.has('--geocode')) {
-  await geocode(trip, flags.has('--apply'))
+if (args.flag('--geocode')) {
+  if (args.flag('--apply')) applyReviewed()
+  else await geocode(trip)
 } else {
   await routes(trip)
 }

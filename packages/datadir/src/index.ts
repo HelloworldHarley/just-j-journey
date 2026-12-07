@@ -1,5 +1,5 @@
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, extname, join, resolve, sep } from 'node:path'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   GEOMETRY_FILE,
@@ -13,6 +13,7 @@ import {
   parse,
   parseSpace,
   planLabel,
+  spaceAssets,
   type Manifest,
   type ManifestEntry,
   type ParseResult,
@@ -70,15 +71,38 @@ export function assertDataDir(root: string): void {
 /**
  * 行程目录：名字是合法的行程 id、里面有 plan.md、真实位置在数据目录内，按名排序。
  * `_` 前缀的示范目录也在 —— 入不入册由 buildManifest 决定。
- * 没有 plan.md 的子目录（名片的图片文件夹之类）不是行程，安静跳过；名字不合法却有 plan.md 的见 strayDirs
+ * 没有 plan.md 的子目录（名片的图片文件夹之类）不是行程，安静跳过；看上去是行程却进不了清单的见 strayDirs
  */
 export function tripDirs(root: string): string[] {
   return subdirs(root).filter((d) => isTripId(d) && planFile(root, d) !== null)
 }
 
-/** 有 plan.md、名字却不是合法行程 id 的目录（`tokyo.2027`、中文名）—— 它进不了任何清单，data:check 要大声报出来 */
-export function strayDirs(root: string): string[] {
-  return subdirs(root).filter((d) => !isTripId(d) && planFile(root, d) !== null)
+/**
+ * 看上去是一份行程、却进不了任何清单的目录，连同原因 —— data:check 要大声报出来，不能让一份行程悄悄消失：
+ * 名字不是合法 id（`tokyo.2027`、中文名）、PLAN.md 大小写不对（macOS 上读得到、Linux 的 CI 上读不到）、
+ * plan.md 不是数据目录里的普通文件、整个目录是指向外面的链接
+ */
+export function strayDirs(root: string): { dir: string; why: string }[] {
+  assertDataDir(root)
+  return readdirSync(root)
+    .filter((d) => !d.startsWith('.') && isDir(join(root, d)))
+    .sort()
+    .flatMap((d) => {
+      const why = strayReason(root, d)
+      return why ? [{ dir: d, why }] : []
+    })
+}
+
+/** 一个子目录为什么进不了清单；不像行程（没有任何写法的 plan.md）或者就是正常的行程，返回 null */
+function strayReason(root: string, d: string): string | null {
+  const names = readdirSync(join(root, d))
+  const variant = names.find((n) => n !== PLAN_FILE && n.toLowerCase() === PLAN_FILE)
+  if (!names.includes(PLAN_FILE) && !variant) return null
+  if (insideDir(root, d) === null) return '目录是指向数据目录外面的链接'
+  if (!names.includes(PLAN_FILE)) return `里面的 ${variant} 大小写不对，文件名必须是 ${PLAN_FILE}（Linux 上大小写不同就是两个文件）`
+  if (planFile(root, d) === null) return `${PLAN_FILE} 不是数据目录里的普通文件（指向外面的链接，或是个目录）`
+  if (!isTripId(d)) return '目录名不是合法的行程 id（只能有字母、数字、_ 和 -）'
+  return null
 }
 
 function subdirs(root: string): string[] {
@@ -94,12 +118,13 @@ interface TripFile extends ParseResult {
 }
 
 /**
- * 一份行程的 plan.md 在磁盘上的真实位置：存在、是普通文件、真实路径落在数据目录里，否则 null。
- * 读（readTrip）和写（dev 服务器的开关端点、enrich）都从这里拿路径 —— id 来自 URL 时，这就是它的边界检查
+ * 一份行程的 plan.md 在磁盘上的真实位置：存在、是普通文件、真实路径落在数据目录里、文件名大小写一字不差，否则 null。
+ * 读（readTrip）和写（dev 服务器的开关端点、enrich）都从这里拿路径 —— id 来自 URL 时，这就是它的边界检查。
+ * 大小写按目录里的真名比：macOS 上 PLAN.md 也能按 plan.md 打开，Linux 的 CI 上却打不开，两边得是一个结果
  */
 export function planFile(root: string, id: string): string | null {
   const file = insideDir(root, join(id, PLAN_FILE))
-  return file && isFile(file) ? file : null
+  return file && isFile(file) && readdirSync(dirname(file)).includes(basename(file)) ? file : null
 }
 
 /**
@@ -188,6 +213,38 @@ export function hasDataFile(root: string, rel: string): boolean {
   return file !== null && isFile(file)
 }
 
+/**
+ * build:public 暂存目录的标记。公开构建（VITE_PUBLIC=1）只认带着它的数据目录：
+ * 直接拿 VITE_PUBLIC=1 跑 vite build，数据目录就是原文，产物里会是没抹过的行程。
+ * 点开头 —— copyDataTree 不拷，不进产物
+ */
+const PUBLIC_STAGE_MARK = '.jjj-public-stage'
+
+export function markPublicStage(dir: string): void {
+  writeFileSync(join(dir, PUBLIC_STAGE_MARK), '由 build:public 生成：公开构建只认带着这个文件的数据目录\n')
+}
+
+export function assertPublicStage(dir: string): void {
+  if (!isFile(join(dir, PUBLIC_STAGE_MARK))) {
+    throw new Error(`公开版构建的数据目录 ${dir} 不是 build:public 暂存的那份 —— 原样拷进产物就是没抹过的行程。公开版用 pnpm build:public 构建`)
+  }
+}
+
+/**
+ * 名片引用的本地文件（头像、打赏二维码）有什么问题，data:check 报错、公开版暂存拒绝，两边同一份：
+ * - 找不到：线上是一张裂图
+ * - 放在行程目录里（有 plan.md 的目录，示范的与名字不合法的也算）：名片原样进公开版，
+ *   私密行程目录里的文件一旦随它拷出去，那份行程的目录名（行程 id）也跟着公开了
+ */
+export function spaceAssetProblems(root: string, space: NonNullable<SpaceParseResult['space']>): string[] {
+  return spaceAssets(space).flatMap((f) => {
+    const top = f.split('/')[0]!
+    if (f.includes('/') && planFile(root, top) !== null) return [`「${f}」在行程目录「${top}」里 —— 名片的图片放在数据目录根或单独的文件夹（如 tips/）`]
+    if (!hasDataFile(root, f)) return [`「${f}」在数据目录里找不到`]
+    return []
+  })
+}
+
 /** 数据目录里一个文件的文本；不存在、不是普通文件、或真实位置在目录外，返回 null */
 function readDataFile(root: string, rel: string): string | null {
   const file = insideDir(root, rel)
@@ -203,8 +260,13 @@ export function writeDataFile(root: string, rel: string, text: string): string {
   if (!file) throw new Error(`拒绝写到数据目录外面：${rel}`)
   mkdirSync(dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.tmp`
-  writeFileSync(tmp, text)
-  renameSync(tmp, file)
+  try {
+    writeFileSync(tmp, text)
+    renameSync(tmp, file)
+  } catch (e) {
+    rmSync(tmp, { force: true }) // 写坏了不留半截临时文件在数据仓库里
+    throw e
+  }
   return file
 }
 
@@ -220,19 +282,25 @@ export function copyDataFile(root: string, rel: string, dest: string): boolean {
 /**
  * 构建时把数据目录整份拷进产物。不拷的：任何一段以 `.` 开头的（.git / .env / .DS_Store 及其下一切）、
  * 顶层 `_` 开头的示范目录（它们只给 dev 用）、真实位置在数据目录外面的（指出去的符号链接）。
+ * 点开头与示范目录按名字**和**真实位置各判一次：名字正常、指向 .git 的链接同样不拷。
  * 指向目录内的符号链接拷的是它指向的内容；同一个真实目录只走一次，链接成环也不会转圈
  */
 export function copyDataTree(root: string, out: string): void {
+  const realRoot = realpathSync(root)
+  const hidden = (path: string): boolean => {
+    const segs = path.split(sep)
+    return segs.some((s) => s.startsWith('.')) || isFixtureId(segs[0] ?? '')
+  }
   const seen = new Set<string>()
   const walk = (rel: string): void => {
     const real = insideDir(root, rel)
     if (!real || seen.has(real)) return
     seen.add(real)
     for (const name of readdirSync(real)) {
-      if (name.startsWith('.') || (rel === '' && isFixtureId(name))) continue
       const child = rel === '' ? name : join(rel, name)
+      if (hidden(child)) continue
       const childReal = insideDir(root, child)
-      if (!childReal) continue
+      if (!childReal || hidden(relative(realRoot, childReal))) continue
       if (isDir(childReal)) walk(child)
       else if (isFile(childReal)) {
         mkdirSync(dirname(join(out, child)), { recursive: true })
