@@ -36,7 +36,8 @@ import { calendarToken, writeCalendarFeeds } from './calendar-feeds.ts'
  *   manifest.json  dev 里两种模式都现算（扫目录读 plan.md），首页开关改完立刻反映、新建目录不用先跑 data:check；
  *                  磁盘上那份是给构建用的。
  *   公开版 dev     VITE_PUBLIC=1（`pnpm look --public`）：数据也得是抹过的，而且**只答 build:public 会落盘的那几种文件**，
- *                  其余 404 —— 规则链与构建同一条（publicPlan），构建会失败的行程在这里回 500。
+ *                  其余 404 —— 规则链与构建同一条（publicPlan）；应答里不带诊断与被抹掉的值。
+ *   构建产物       dist/ 等（WEB_BUILD_DIRS）两种模式都 404，不让 vite 的静态服务把过期产物发出去。
  *   写路径         POST {base}api/visibility —— 首页「公开 / 私有」开关，只在完整版的 dev 服务器上存在，公开版没有。
  *
  * 信任边界：dev 服务器默认只听本机（vite/dev-server.ts）；这里的中间件排在 vite 自己的 Host 检查前面，所以自己查 Host；

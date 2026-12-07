@@ -16,6 +16,14 @@ import { CompositionBar, OTHER_DIM } from '../../components/CompositionBar.tsx'
  * 图表遵循 dataviz 规范：单轴、细 mark、数据端 2px 圆角、分段间 2px 表面缝、
  * 文字永远用文字色而非系列色、每根条直接标注（≤12 根时）。
  */
+
+/**
+ * 按类目 / 按天两张表：外层一张网格定三列，每行用 subgrid 继承 —— 金额那列按最宽的金额撑开（至少 5rem），
+ * 各行的条照样对齐。曾经每行各自一张、金额列写死 5rem：₩11,120,000 要 86px，溢出来，右对齐也歪了
+ */
+const AMOUNT_GRID = 'grid grid-cols-[7rem_minmax(0,1fr)_minmax(5rem,max-content)] gap-x-3 gap-y-2.5'
+const AMOUNT_ROW = 'col-span-full grid grid-cols-subgrid items-center'
+
 export default function BudgetView({ trip }: { trip: Trip }) {
   const budgetCurrency = useBudgetCurrency()
   const model = useMemo(() => buildBudget(trip, budgetCurrency), [trip, budgetCurrency])
@@ -109,9 +117,9 @@ export default function BudgetView({ trip }: { trip: Trip }) {
           {/* 按类型的横向条形图。一趟行程实际出现的类型远少于 18 个上限，每根直接标注，不需要图例 */}
           <section className="mt-10">
             <h2 className="signage mb-4 text-[11px] text-graphite">按类目</h2>
-            <div className="space-y-2.5">
+            <div className={AMOUNT_GRID}>
               {model.byCategory.map((row) => (
-                <div key={row.category} className="grid grid-cols-[7rem_minmax(0,1fr)_5rem] items-center gap-3">
+                <div key={row.category} className={AMOUNT_ROW}>
                   <span className="flex items-center gap-2 text-[12.5px] text-soft">
                     <CategoryChip category={row.category} size={18} />
                     {CATEGORIES[row.category].zh}
@@ -138,9 +146,9 @@ export default function BudgetView({ trip }: { trip: Trip }) {
           {/* 按天 */}
           <section className="mt-10">
             <h2 className="signage mb-4 text-[11px] text-graphite">按天</h2>
-            <div className="space-y-2.5">
+            <div className={AMOUNT_GRID}>
               {model.byDay.map((row) => (
-                <div key={row.index} className="grid grid-cols-[7rem_minmax(0,1fr)_5rem] items-center gap-3">
+                <div key={row.index} className={AMOUNT_ROW}>
                   <span className="text-[12.5px] text-soft">
                     <span className="signage text-[10px] text-graphite">{dayLabel(row.index)}</span>
                     <span className="tnum ml-1.5">{shortDate(row.date)}</span>

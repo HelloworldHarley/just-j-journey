@@ -125,7 +125,7 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
         )}
         {/* 票价钉右上角：订好了是金色金额，没订是等着填的预算槽；公开版没钱这一格 */}
         {flight.price ? (
-          <span className="tnum ml-auto text-[13px] font-semibold tint-faved">{roundMoneyText(flight.price)}</span>
+          <span className="tnum ml-auto text-[13px] font-semibold tint-faved-text">{roundMoneyText(flight.price)}</span>
         ) : (
           <Field label="预算" value={undefined} className="ml-auto" />
         )}

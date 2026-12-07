@@ -93,7 +93,7 @@ frontmatter 一行：`visibility: public` 进公开版（抹过）；`private` �
 
 另外两条工具管不到的：frontmatter 原样进公开版（`subtitle` 里写了票价就发了）；地点的模糊只认 `category: homestay` —— Airbnb 标成了 `hotel` 就按公开商业地址原样发，分类是你自己标的。
 
-`pnpm look --public` 走的是和 `build:public` **同一条**规则链（抹除 → 再解析 → 抹净断言），只答构建会落盘的那几种文件，其余 404；构建会失败的行程在 dev 里回 500 —— dev 里看着对的，发出去就是对的。
+`pnpm look --public` 走的是和 `build:public` **同一条**规则链（抹除 → 再解析 → 抹净断言），只答构建会落盘的那几种文件，其余 404；抹净断言过不去的行程在 dev 里回 500 —— dev 里看着对的，发出去就是对的。公开 dev 的应答里不带诊断与被抹掉的值：解析不过、不是 public、不存在的行程都是同一句「公开版里没有」，具体是哪种、在哪一行，看 `pnpm data:check` 与 `pnpm build:public` 的终端输出。两种 dev 都不发 `apps/web` 下的构建产物（`dist/` 等），以免过期的产物被当成页面读到。
 
 ## 四、建数据仓库
 

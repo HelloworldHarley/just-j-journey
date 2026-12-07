@@ -5,6 +5,7 @@ import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import './styles/index.css'
 import { RepositoryContext } from './data/hooks.ts'
 import { MarkdownTripRepository } from './data/MarkdownTripRepository.ts'
+import { retryWorthy } from './data/TripRepository.ts'
 import { HomePage } from './features/trip-list/HomePage.tsx'
 import { BudgetRoute, CalendarRoute, InfoRoute, ListRoute, MapRoute, TripPage } from './app/TripPage.tsx'
 import { Problem } from './components/States.tsx'
@@ -34,7 +35,9 @@ subscribeSettings(() => {
 const repository = new MarkdownTripRepository()
 
 const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 5 * 60_000, retry: 1, refetchOnWindowFocus: false } },
+  defaultOptions: {
+    queries: { staleTime: 5 * 60_000, retry: (failures, error) => failures < 1 && retryWorthy(error), refetchOnWindowFocus: false },
+  },
 })
 
 createRoot(document.getElementById('root') as HTMLElement).render(

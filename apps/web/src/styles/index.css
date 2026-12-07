@@ -61,6 +61,9 @@
   --t-stay: light-dark(var(--a-stay), var(--a-stay-dark));
   --t-move: light-dark(var(--a-move), var(--a-move-dark));
   --t-faved: light-dark(var(--a-faved), var(--a-faved-dark));
+  /* 金色当文字用（金额、收藏数）：出厂金在纸底上只有约 2.9:1，小字读不清 —— 浅色档混进 35% 的墨色
+     （纸上约 5:1，彩色卡底上也过 4.5），深色档本来就够亮、不动。混的是变量，用户换了收藏色也跟着走 */
+  --t-faved-text: light-dark(color-mix(in srgb, var(--a-faved) 65%, var(--ink)), var(--a-faved-dark));
   --chip-ink: light-dark(#fff, #0f1216); /* 实色块上的文字 */
   --grp-mix: calc(10% - 1% * var(--dark)); /* .grp-card 底色浓度 —— 主色自然变淡的粉彩 */
   --band-tint-mix: calc(8% + 2% * var(--dark)); /* 租车衬垫浓度 —— 混透明，网格线要能透出来 */
@@ -201,6 +204,7 @@ body {
 .tint-stay { color: var(--t-stay); }
 .tint-move { color: var(--t-move); }
 .tint-faved { color: var(--t-faved); }
+.tint-faved-text { color: var(--t-faved-text); }
 
 /* 日历的事件块与区间带 —— 同一套 --grp-cur / --t-* 语言 */
 .cal-block {
@@ -229,6 +233,31 @@ body {
   background: color-mix(in srgb, var(--paper) 92%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+
+/*
+ * 横向滚动的一排（筛选 chip）：右边还有没露出来的，右缘就渐隐 —— 390 宽时「收藏」整个在屏幕外、「行」切掉一半，
+ * 看不出这一排能滚。滚动驱动动画：滚到头渐隐收掉；放得下（滚不动）时时间线不生效，不渐隐。
+ * 不支持的浏览器上动画时长为 0、停在终态，同样不渐隐
+ */
+@property --fade-x {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade-x {
+  from,
+  90% {
+    --fade-x: 28px;
+  }
+  to {
+    --fade-x: 0px;
+  }
+}
+.scroll-fade-x {
+  mask-image: linear-gradient(to right, black calc(100% - var(--fade-x)), transparent);
+  animation: scroll-fade-x linear both;
+  animation-timeline: scroll(self inline);
 }
 
 /* 顶栏下的 sticky 工具条（筛选栏、日历工具条）—— 类名串曾在两处逐字节重复 */

@@ -45,6 +45,12 @@ export const TOOL_ROOT = resolve(fileURLToPath(new URL('../../../', import.meta.
 export const DEFAULT_DATA_DIR = resolve(TOOL_ROOT, 'apps/web/public/data')
 
 /**
+ * apps/web 下构建出来的目录（都在 .gitignore 里）：完整版、公开版、地图检查各自的产物，公开版的暂存数据。
+ * 工具往这里写；dev 服务器一律不发 —— vite 会把整个 apps/web 当静态文件发出去，过期的产物里有没抹的原文和日历钥匙
+ */
+export const WEB_BUILD_DIRS = { full: 'dist', public: 'dist-public', check: 'dist-check', stage: '.public-data' } as const
+
+/**
  * 当前数据目录：JJJ_DATA_DIR 指到别处（数据仓库的 trips/），否则缺省。
  * **相对路径按工具仓库根目录解析，不按当前目录**：同一个变量会被好几个进程读到 ——
  * CLI 在仓库根跑，而 `pnpm build` / `dev` / `look` 起的 vite 在 apps/web 里跑。按当前目录解析时，

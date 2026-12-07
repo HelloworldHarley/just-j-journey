@@ -1,8 +1,13 @@
+import { useEffect, useRef } from 'react'
 import type { Day } from '@jjj/schema'
 import { dayComposition } from '@jjj/tripmd'
 import { dayLabel, shortDate } from '../../lib/format.ts'
 import { CompositionBar } from '../../components/CompositionBar.tsx'
 import { useActiveSection, type ScrollSpy } from '../../lib/useScrollSpy.ts'
+import { revealScroll } from '../../lib/viewport.ts'
+
+/** 当前那天滚进视野时上下留的余量：露出半个邻居，看得出还能往哪边滚 */
+const REVEAL_PAD = 28
 
 /**
  * 左侧日程轨。
@@ -15,11 +20,31 @@ import { useActiveSection, type ScrollSpy } from '../../lib/useScrollSpy.ts'
  *
  * 高亮从滚动侦测直接订阅：滚过一天只有这条轨重渲染，列表本身不动。
  * 筛选藏掉的天照样列着 —— 点它会跳到下一个看得见的天（D9，规则在 list-filter.ts 的 jumpTarget）。
+ *
+ * 轨最高到视口底，天数多就自己滚，高亮的那天跟着滚进视野。曾经整条轨比屏幕还高、又吸着顶：
+ * 35 天的行程只看得见前 13 天，后面的要滚到页底才点得到。
+ * `-ml-1 pl-1`：滚动容器会裁掉圆点外圈的 3px 描边，往左借 4px、内容原位不动。
  */
 export function DayRail({ days, spy, todayDate }: { days: Day[]; spy: ScrollSpy; todayDate: string }) {
   const activeIndex = useActiveSection(spy)
+  const navRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const nav = navRef.current
+    const item = nav?.querySelectorAll('li')[activeIndex]
+    if (!nav || !item) return
+    const box = item.getBoundingClientRect()
+    const top = box.top - nav.getBoundingClientRect().top + nav.scrollTop
+    const next = revealScroll(nav.scrollTop, nav.clientHeight, top, box.height, REVEAL_PAD)
+    if (next !== nav.scrollTop) nav.scrollTo({ top: next, behavior: 'smooth' })
+  }, [activeIndex])
+
   return (
-    <nav aria-label="按天跳转">
+    <nav
+      ref={navRef}
+      aria-label="按天跳转"
+      className="-ml-1 max-h-[calc(100dvh-var(--chrome-h))] overflow-y-auto pl-1 [scrollbar-width:thin]"
+    >
       <ol className="relative">
         {days.map((day, i) => {
           const active = i === activeIndex

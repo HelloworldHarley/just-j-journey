@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import type { Place, TripEvent } from '@jjj/schema'
 import { timeLabel } from '@jjj/tripmd'
@@ -16,6 +16,9 @@ import type { DayStop } from '../../lib/map-scene.ts'
  * 桌面端外壳带着 `sm:-translate-x-1/2` 做水平居中，如果把拖动位移写在外壳上
  * 就会把这个居中变换整个顶掉；位移写在内层就互不相干。
  * 左右翻页按钮挂在外壳上（不跟着拖动走），也因此能落在卡片外侧。
+ *
+ * 它是一个非模态的对话框：打开时焦点进卡片（键盘用户在 pin 上按回车，接下来要操作的就是这张卡），
+ * Esc 关掉，焦点还给打开它的控件（多半是那枚 pin）。换站时卡片不重建，焦点留在卡里。
  */
 
 /** 判定为「换站」的滑动距离；不到就弹回 */
@@ -61,6 +64,15 @@ export function PlaceCard({
    * 滑动就永远不触发。判定不能挂在渲染时序上。
    */
   const dxRef = useRef(0)
+  const dialogRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    dialogRef.current?.focus({ preventScroll: true })
+    return () => {
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [])
 
   const setOffset = (v: number): void => {
     dxRef.current = v
@@ -128,14 +140,20 @@ export function PlaceCard({
       </button>
 
       <div
+        ref={dialogRef}
         role="dialog"
         aria-label={stop.name}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          // 「导航」菜单开着时这一下 Esc 是关菜单的（浏览器随后自己关它），卡片不跟着关
+          if (e.key === 'Escape' && !e.currentTarget.querySelector(':popover-open')) onClose()
+        }}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
         style={{ transform: `translateX(${dx}px)` }}
         className={`pointer-events-auto touch-pan-y rounded-xl border border-[var(--hairline)]
-                    bg-raised p-3.5 shadow-[var(--shadow)]
+                    bg-raised p-3.5 shadow-[var(--shadow)] outline-none
                     ${dragging ? '' : 'transition-transform duration-200'}`}
       >
         <div className="flex items-start gap-2.5">

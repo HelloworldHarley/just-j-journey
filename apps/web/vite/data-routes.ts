@@ -2,7 +2,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { join, posix, resolve, sep } from 'node:path'
 import { VISIBILITIES } from '@jjj/schema'
-import { insideDir, isDefaultDataDir, mimeOf, planFile, readGeometry, readSpace, readTrip, scanEntries, writeDataFile } from '@jjj/datadir'
+import { WEB_BUILD_DIRS, insideDir, isDefaultDataDir, mimeOf, planFile, readGeometry, readSpace, readTrip, scanEntries, tripDirs, writeDataFile } from '@jjj/datadir'
 import {
   GEOMETRY_FILE,
   MANIFEST_FILE,
@@ -65,9 +65,11 @@ export function normalizeUrlPath(raw: string): string | null {
  * GET 的分派：规范化后的路径 → 应答；null = 不归我们管，交给 vite。
  *   {base}data/manifest.json   两种模式都现算
  *   {base}data/…               公开版走白名单；仓库外的数据目录直出；仓库内的越界 404、其余交给 vite 的静态服务
+ *   {base}dist/… 等构建产物     一律 404（WEB_BUILD_DIRS）：vite 把整个 apps/web 当静态文件发，过期的产物里有没抹的原文和日历钥匙
  * 公开版下 `{base}data/` 之内的路径**永远**在这里答完，不会落到 vite —— vite 服务的 public/data 是全量数据。
  */
 export function dataRoute(s: DataServer, path: string): Reply | null {
+  if (Object.values(WEB_BUILD_DIRS).some((d) => path.startsWith(`${s.base}${d}/`))) return text(404, '')
   const prefix = `${s.base}data/`
   if (!path.startsWith(prefix)) return null
   const rel = path.slice(prefix.length)
@@ -85,17 +87,21 @@ export function isVisibilityCall(s: DataServer, path: string): boolean {
 /**
  * dev 首页读的清单 —— 扫目录现算，不读可能过期的 manifest.json（首页开关改的是 plan.md）。
  * 完整版：入册的行程 + 要上首页的示范目录（@jjj/tripmd 的 devHomeEntries）；公开版：只列 public 且不含示范。
- * 没列的示范目录直链照样能开（#/trip/_example），只是不上首页
+ * 完整版连解析不过的也列：浏览器取它拿到的是带行号的诊断，首页画成一张「打不开」的卡 —— 曾经直接从首页消失，一句提示都没有。
+ * 公开版不列它：解析不过就不知道它公不公开。没列的示范目录直链照样能开（#/trip/_example），只是不上首页
  */
 export function manifestRoute(root: string, publicMode: boolean): Reply {
   const entries = scanEntries(root)
-  return json({ trips: publicMode ? publicEntries(entries) : devHomeEntries(entries) })
+  if (publicMode) return json({ trips: publicEntries(entries) })
+  const parsed = new Set(entries.map((e) => e.id))
+  const broken = tripDirs(root).filter((id) => !parsed.has(id)).map((id) => ({ id }))
+  return json({ trips: devHomeEntries([...entries, ...broken]) })
 }
 
 /**
  * 公开版 dev：能答的只有这几种，其余一律 404 —— 与 build:public 落盘的文件集合逐项对应：
- *   <id>/plan.md                   走 publicPlan（sanitize → serialize → 再 parse → 抹净断言）；不是 public / 是示范目录 → 404；
- *                                  解析不过或结构块命中 → 500，和 build:public 会失败的情形一致
+ *   <id>/plan.md                   走 publicPlan（sanitize → serialize → 再 parse → 抹净断言）；
+ *                                  不是 public、是示范目录、不存在、解析不过 → 同一句 404；抹净断言没过 → 500
  *   <id>/geometry.json             用公开版 trip 过滤后的路网（同 stagePublic），一条都不剩 → 404
  *   space.md 与它引用的本地文件    原样（路径在 parseSpace 里已规范化、校验过不越界）
  * 黑名单式的「只拦几种、其余放行」曾让作者放在行程目录里的任何文件都能被 fetch 到。
@@ -109,15 +115,20 @@ export function publicRoute(root: string, rel: string): Reply {
   return text(404, '公开版没有这个文件')
 }
 
-function publicTripFile(root: string, id: string, file: typeof PLAN_FILE | typeof GEOMETRY_FILE): Reply {
-  if (!isTripId(id) || isFixtureId(id)) return text(404, `公开版里没有 ${id}`)
-  const read = readTrip(root, id)
-  if (!read) return text(404, `找不到 ${planLabel(id)}`)
-  if (!read.trip) return text(500, formatDiagnostics(read.label, read.diagnostics))
-  if (read.trip.visibility !== 'public') return text(404, `${id} 不是 visibility: public，公开版里没有它`)
+/**
+ * 公开版答不了的行程只有一句话：诊断会把私密值原样引出来（「门锁密码 …」），
+ * 不同的说法又等于告诉别人哪份私有行程存在。解析不过的行程 build:public 也会失败，诊断看 data:check
+ */
+const notPublic = (id: string): Reply => text(404, `公开版里没有 ${id}（不是 public、不存在，或者解析不过 —— pnpm data:check 看是哪种）`)
 
-  const plan = publicPlan(read.trip, { geometry: file === GEOMETRY_FILE ? readGeometry(root, id) : undefined, label: id })
-  if (plan.problem) return text(500, `${plan.problem}\n—— build:public 会在这里失败`)
+function publicTripFile(root: string, id: string, file: typeof PLAN_FILE | typeof GEOMETRY_FILE): Reply {
+  if (!isTripId(id) || isFixtureId(id)) return notPublic(id)
+  const trip = readTrip(root, id)?.trip
+  if (!trip || trip.visibility !== 'public') return notPublic(id)
+
+  const plan = publicPlan(trip, { geometry: file === GEOMETRY_FILE ? readGeometry(root, id) : undefined, label: id })
+  // problem 里引着被抹掉的值，不回显；位置与出处在 build:public 的终端输出里
+  if (plan.problem) return text(500, `${id} 的抹净检查没过，build:public 会在这里失败 —— 跑 pnpm build:public 看是哪一处`)
   if (file === PLAN_FILE) return { status: 200, type: mimeOf(PLAN_FILE), body: plan.md }
   return plan.geometry ? json(plan.geometry) : text(404, `${id} 没有可随公开版走的路网`)
 }

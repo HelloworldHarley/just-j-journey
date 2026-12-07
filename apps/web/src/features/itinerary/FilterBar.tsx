@@ -46,7 +46,7 @@ export function FilterBar({
         <div
           role="radiogroup"
           aria-label="筛选行程"
-          className="flex min-w-0 gap-1.5 overflow-x-auto
+          className="scroll-fade-x flex min-w-0 gap-1.5 overflow-x-auto
                      [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {OPTIONS.map((o) => {

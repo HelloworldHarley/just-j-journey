@@ -279,7 +279,7 @@ const LOCKS: Lock[] = [
   },
   {
     rule: '列表里一天的锚点与「在列表里打开」只在 nav.ts',
-    pattern: /`day-\$\{|navigate\(\s*['"`]\.\.\/list|['"]day-['"]\s*\+/,
+    pattern: /`day[-:]\$\{|navigate\(\s*['"`]\.\.\/list|['"]day[-:]['"]\s*\+/,
     scope: ['apps/web/src'],
     home: ['apps/web/src/lib/nav.ts'],
   },
@@ -324,6 +324,12 @@ const LOCKS: Lock[] = [
     pattern: /process\.argv/,
     scope: ['tools'],
     home: ['tools/lib/cli.ts'],
+  },
+  {
+    rule: '构建输出目录的名字只有一处（WEB_BUILD_DIRS：工具往里写，dev 服务器不发）',
+    pattern: /['"`/]dist-(?:public|check)\b|['"`/]\.public-data\b/,
+    scope: ALL_CODE,
+    home: ['packages/datadir/src/index.ts'],
   },
   {
     rule: '「N 项待订」角标只有一个组件',

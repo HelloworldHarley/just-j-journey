@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { DEFAULT_DATA_DIR } from '@jjj/datadir'
+import { DEFAULT_DATA_DIR, WEB_BUILD_DIRS } from '@jjj/datadir'
 import { removeTrees, tempTree } from '@jjj/datadir/test-support'
 import { setFrontmatterScalar } from '@jjj/tripmd'
+import { edit } from '@jjj/tripmd/test-support'
 import { dataRoute, fileRoute, hostAllowed, isVisibilityCall, manifestRoute, normalizeUrlPath, publicRoute, rawServingDir, visibilityRoute, type DataServer } from './data-routes.ts'
 
 /**
  * dev 服务器应答的直接测试 —— 不起 vite，直接调路由函数。
  * 数据目录用 _example 拼：一份 public（pub）、一份 private（priv）、一份 `_` 示范（_fix，public）、
  * 行程目录里多放一个不该发的文件、名片 + 头像 + 一个名片没引用的图。每份的 frontmatter id 都改成目录名（id 必须等于目录名）。
+ * 还有解析不过的两份（brk、`_bad`，时间里写着一个私密值）和一份抹净断言过不去的公开行程（leak：备注里重复写了藏掉的航班号）。
  */
 let root: string
 let outside: string
@@ -19,6 +21,11 @@ const tripAt = (id: string, visibility: 'public' | null): string =>
 const privText = tripAt('priv', null)
 const linkedText = tripAt('linked', 'public')
 const body = (r: { body: string | Buffer }): string => r.body.toString()
+/** 解析不过的行程：时间里写了一个私密值，诊断会把它原样引出来 */
+const SECRET = '门锁密码 4821'
+const brokenAt = (id: string): string => edit(tripAt(id, null), 'time: "09:20"', `time: ${SECRET}`)
+/** 抹净断言过不去：寄存行李那张卡的备注里重复写了公开版抹掉的航班号 */
+const leakText = edit(tripAt('leak', 'public'), 'category: logistics\nplace: 京都站\n', 'category: logistics\nplace: 京都站\nnotes:\n  - 行李牌上写着 NH971\n')
 
 beforeAll(() => {
   outside = tempTree('routes-out', { 'plan.md': linkedText })
@@ -29,6 +36,9 @@ beforeAll(() => {
     'priv/plan.md': privText,
     '_fix/plan.md': tripAt('_fix', 'public'),
     '_demo/plan.md': tripAt('_demo', null),
+    'brk/plan.md': brokenAt('brk'),
+    '_bad/plan.md': brokenAt('_bad'),
+    'leak/plan.md': leakText,
     'space.md': '---\nname: 测试\navatar: avatar.png\n---\n',
     'avatar.png': 'png',
     'private-photo.png': 'png',
@@ -70,6 +80,16 @@ describe('dataRoute（分派）', () => {
     expect(dataRoute(full(), normalizeUrlPath('/data/../../etc/passwd')!)).toBeNull()
     expect(dataRoute(full(), '/src/main.tsx')).toBeNull()
   })
+  it('构建产物与暂存目录一律 404，两种模式都是 —— vite 会把整个 apps/web 发出去，过期的产物里有没抹的原文和日历钥匙', () => {
+    for (const dir of Object.values(WEB_BUILD_DIRS)) {
+      for (const s of [pub(), full(), { ...pub(), base: '/jjj/' }]) {
+        expect(dataRoute(s, `${s.base}${dir}/data/priv/plan.md`)?.status, `${s.base}${dir}`).toBe(404)
+        expect(dataRoute(s, `${s.base}${dir}/index.html`)?.status, `${s.base}${dir}`).toBe(404)
+      }
+    }
+    // 名字只是前缀相同的不算
+    expect(dataRoute(full(), '/distant/x.js')).toBeNull()
+  })
   it('base 子路径：只认 {base}data/', () => {
     const sub: DataServer = { ...pub(), base: '/jjj/' }
     expect(dataRoute(sub, '/data/pub/plan.md')).toBeNull()
@@ -82,11 +102,11 @@ describe('dataRoute（分派）', () => {
 })
 
 describe('manifestRoute', () => {
-  it('完整版 dev：真行程全列，示范只列 _demo；公开版：只列 public 且不含示范', () => {
+  it('完整版 dev：真行程全列（解析不过的也列 —— 首页画成一张「打不开」的卡），示范只列 _demo；公开版：只列 public 且不含示范', () => {
     const full = JSON.parse(body(manifestRoute(root, false))) as { trips: { id: string }[] }
-    expect(full.trips.map((t) => t.id).sort()).toEqual(['_demo', 'priv', 'pub'])
+    expect(full.trips.map((t) => t.id).sort()).toEqual(['_demo', 'brk', 'leak', 'priv', 'pub'])
     const pub = JSON.parse(body(manifestRoute(root, true))) as { trips: { id: string }[] }
-    expect(pub.trips.map((t) => t.id)).toEqual(['pub'])
+    expect(pub.trips.map((t) => t.id).sort()).toEqual(['leak', 'pub'])
   })
 })
 
@@ -100,6 +120,21 @@ describe('publicRoute', () => {
   it('不是 public、示范目录、不存在、指到目录外、文件不在白名单上（含 calendar.ics 与行程目录里的杂物）→ 404', () => {
     for (const rel of ['priv/plan.md', '_fix/plan.md', '_demo/plan.md', 'nope/plan.md', 'linked/plan.md', 'pub/calendar.ics', 'pub/confirmations.pdf', 'pub/', 'pub', 'private-photo.png', 'manifest.json.bak']) {
       expect(publicRoute(root, rel).status, rel).toBe(404)
+    }
+  })
+  it('不是 public、不存在、解析不过：同一句话、同一个状态码 —— 不带诊断（里面会引出私密值），也不透露哪份存在', () => {
+    const answers = ['priv', 'nope', 'brk'].map((id) => publicRoute(root, `${id}/plan.md`))
+    for (const r of answers) {
+      expect(r.status).toBe(404)
+      expect(body(r)).not.toContain('4821')
+    }
+    expect(new Set(answers.map((r) => body(r).replace(/priv|nope|brk/, 'ID'))).size).toBe(1)
+  })
+  it('抹净断言过不去：500，但不回显被抹掉的那个值', () => {
+    for (const file of ['plan.md', 'geometry.json']) {
+      const r = publicRoute(root, `leak/${file}`)
+      expect(r.status, file).toBe(500)
+      expect(body(r), file).not.toContain('NH971')
     }
   })
   it('名片与它引用的头像放行；没引用的图不放', () => {

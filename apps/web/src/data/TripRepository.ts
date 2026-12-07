@@ -9,7 +9,7 @@ import type { Space, Trip, TripSummary, Visibility } from '@jjj/schema'
  * 视图层永远只认这个接口，不知道数据从哪来。换实现 = 改 main.tsx 一行。
  */
 export interface TripRepository {
-  listTrips(): Promise<TripSummary[]>
+  listTrips(): Promise<TripListing>
   getTrip(id: string): Promise<Trip>
   /** 个人空间名片；数据目录里没有 space.md 时为 null（首页退回工具默认头部） */
   getSpace(): Promise<Space | null>
@@ -31,9 +31,23 @@ export interface TripRepository {
   setVisibility?(id: string, visibility: Visibility): Promise<void>
 }
 
+/** 首页的清单：能打开的行程，加上清单里有、却打不开的（解析失败、文件不见了）—— 后者首页画成「打不开」的卡，不让它悄悄消失 */
+export interface TripListing {
+  trips: TripSummary[]
+  failed: { id: string; message: string }[]
+}
+
 export class TripNotFoundError extends Error {
   constructor(readonly id: string) {
     super(`找不到行程「${id}」`)
     this.name = 'TripNotFoundError'
   }
+}
+
+/**
+ * 读失败了值不值得再试一次：只有网络没通（fetch 抛 TypeError）值得。找不到、解析失败、HTTP 错误码都是确定的答案，
+ * 再试一次只是让人多等 —— 曾经未知 id 要等一秒的重试才显示「找不到」
+ */
+export function retryWorthy(error: unknown): boolean {
+  return error instanceof TypeError
 }

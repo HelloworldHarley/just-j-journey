@@ -230,7 +230,7 @@ function Cell({
           {dayNum}
         </span>
         {!compact && budget !== undefined && budget > 0 && (
-          <span className="tnum tint-faved hidden text-[10px] sm:inline">
+          <span className="tnum tint-faved-text hidden text-[10px] sm:inline">
             {formatMoney(budget, currency)}
           </span>
         )}
@@ -253,8 +253,9 @@ function Cell({
         </div>
       )}
 
+      {/* sm:line-clamp-4 自己带着 display —— 曾经写 line-clamp-4 … sm:block，block 把截断要的 -webkit-box 顶掉，长主题撑高了整行 */}
       {!compact && day?.theme && (
-        <p className="mt-1 hidden line-clamp-4 text-[11.5px] leading-[1.5] text-graphite sm:block">
+        <p className="mt-1 hidden text-[11.5px] leading-[1.5] text-graphite sm:line-clamp-4">
           {day.theme}
         </p>
       )}

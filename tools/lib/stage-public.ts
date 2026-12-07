@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { TOOL_ROOT, copyDataFile, markPublicStage, readGeometry, readSpace, readTrip, spaceAssetProblems, tripDirs, writeDataFile, writeManifest } from '@jjj/datadir'
+import { TOOL_ROOT, WEB_BUILD_DIRS, copyDataFile, markPublicStage, readGeometry, readSpace, readTrip, spaceAssetProblems, tripDirs, writeDataFile, writeManifest } from '@jjj/datadir'
 import {
   GEOMETRY_FILE,
   PLAN_FILE,
@@ -22,7 +22,7 @@ import {
  */
 
 /** 公开版的临时数据目录（gitignored）。留在仓库里而不用系统 tmp，出问题时直接翻 */
-export const STAGE_DIR = join(TOOL_ROOT, 'apps/web/.public-data')
+export const STAGE_DIR = join(TOOL_ROOT, 'apps/web', WEB_BUILD_DIRS.stage)
 
 export interface StagedTrip {
   id: string

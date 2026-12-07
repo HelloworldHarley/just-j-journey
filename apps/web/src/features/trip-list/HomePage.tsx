@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom'
 import { Check, Globe, Lock, Pencil, Star, X } from 'lucide-react'
 import type { TripSummary, Visibility } from '@jjj/schema'
 import { useRepository, useSetVisibility, useSpace, useTripList } from '../../data/hooks.ts'
+import type { TripListing } from '../../data/TripRepository.ts'
 import { useTripTitle } from '../../data/useTripOverrides.ts'
 import { useFavorites } from '../../data/useFavorites.ts'
 import { dayLabel, shortDate } from '../../lib/format.ts'
 import { daysUntil, todayIso } from '../../lib/time.ts'
+import { homeSections } from '../../lib/home-sections.ts'
 import { Loading, Problem } from '../../components/States.tsx'
 import { CompositionBar } from '../../components/CompositionBar.tsx'
 import { TodoBadge } from '../../components/TodoBadge.tsx'
@@ -24,20 +26,29 @@ export function HomePage() {
   // 两份数据都到齐再画，否则头部先画默认再闪成名片
   if (isPending || space.isPending) return <Loading />
   if (error) return <Problem title="行程列表加载失败" detail={error.message} />
-  if (space.error) return <Problem title="space.md 解析失败" detail={space.error.message} />
 
-  // 「过没过」按各自目的地的今天判 —— 与行程内视图同一口径。
-  // 统一用 'UTC' 会在跨日界的那几小时把还在进行的行程归进「已完成」。
-  const upcoming = data.filter((t) => t.dates.end >= todayIso(t.timezone))
-  const past = data.filter((t) => t.dates.end < todayIso(t.timezone))
+  const { upcoming, past } = homeSections(data.trips, todayIso)
 
   return (
     <div className="mx-auto max-w-3xl px-4 pb-24 pt-12">
+      {/* 名片写坏了：头部退回默认（设置按钮还在），错误摆在下面 —— 行程列表照常，曾经整页只剩一个错误框 */}
       <SpaceHeader space={space.data ?? null} onSettings={() => setSettingsOpen(true)} />
+      {space.error && <Problem title="space.md 解析失败" detail={space.error.message} />}
 
       {settingsOpen && <SettingsSheet onClose={() => setSettingsOpen(false)} />}
 
-      {data.length === 0 && (
+      {data.failed.length > 0 && (
+        <section className="mt-10">
+          <h2 className="signage mb-3.5 text-[12px] text-graphite">打不开</h2>
+          <div className="grid gap-3">
+            {data.failed.map((f) => (
+              <FailedCard key={f.id} failure={f} />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {data.trips.length === 0 && data.failed.length === 0 && (
         <Problem
           title="还没有行程"
           detail="在数据目录（默认 apps/web/public/data，或 JJJ_DATA_DIR）下建一个目录放 plan.md，然后运行 pnpm data:check"
@@ -85,6 +96,8 @@ function Section({
 function TripCard({ trip, muted }: { trip: TripSummary; muted?: boolean }) {
   const { title, setTitle } = useTripTitle(trip.id, trip.title)
   const favorites = useFavorites(trip.id)
+  // 只数这份行程里还在的事件：改了标题的事件 id 跟着变，旧收藏留在存储里，曾经照样算进星数（列表的「收藏」却是空的）
+  const faved = trip.eventIds.filter(favorites.has).length
   const [editing, setEditing] = useState(false)
 
   const left = daysUntil(trip.dates.start, trip.timezone)
@@ -160,16 +173,36 @@ function TripCard({ trip, muted }: { trip: TripSummary; muted?: boolean }) {
           <Stat n={trip.dayCount} unit="天" />
           <Stat n={trip.eventCount} unit="个安排" />
           <TodoBadge count={trip.bookingCount} className="px-2 py-[1.5px] text-[11px] font-medium" />
-          {favorites.count > 0 && (
-            <span className="tint-faved inline-flex items-center gap-1">
+          {faved > 0 && (
+            <span className="tint-faved-text inline-flex items-center gap-1">
               <Star size={11} className="fill-current" aria-hidden />
-              <span className="tnum">{favorites.count}</span>
+              <span className="tnum">{faved}</span>
             </span>
           )}
           <VisibilityControl trip={trip} />
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * 清单里有、却打不开的行程（解析失败、文件不见了）—— 一张虚线卡，点开就是带行号的诊断。
+ * 曾经从首页直接消失，控制台里一句话，dev 首页上连这句话都没有。
+ */
+function FailedCard({ failure }: { failure: TripListing['failed'][number] }) {
+  return (
+    <Link
+      to={`/trip/${failure.id}`}
+      className="block min-w-0 rounded-2xl border border-dashed border-ink/25 px-4 py-4 transition-colors
+                 hover:border-ink/40 sm:px-5"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="display min-w-0 truncate text-[18px] leading-7 text-ink">{failure.id}</h3>
+        <span className="tight-badge shrink-0 rounded-full px-2 py-[1.5px] text-[11px] font-medium">打不开</span>
+      </div>
+      <p className="mt-1 truncate font-mono text-[11.5px] text-graphite">{failure.message.split('\n')[0]}</p>
+    </Link>
   )
 }
 
@@ -262,6 +295,8 @@ function TitleEditor({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
+          // 输入法正在选词：这一下回车 / Esc 是给输入法的。Safari 里选词那下回车的 isComposing 已经是 false，只能再认 keyCode 229
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
           if (e.key === 'Enter') onCommit(value)
           if (e.key === 'Escape') onCancel()
         }}

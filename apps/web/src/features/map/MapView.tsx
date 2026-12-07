@@ -305,11 +305,17 @@ export default function MapView({ trip }: { trip: Trip }) {
 
   // ── 底图样式：状态一变就落到地图上 ────────────────────────────
   // 本页点的、别的标签页改的（视图状态跨标签页同步）都走这一处 —— 只在点击里 setStyle 的话，
-  // 别的标签页一改，这边的标签换了、地图却没换
+  // 别的标签页一改，这边的标签换了、地图却没换。
+  // 降级到纸底之后再选样式 = 再试一次瓦片服务：撤掉警告条、重新等首次载入，还是不通就再降级一次。
+  // 曾经降级后直接不理：chip 的字换了、选择也存了，地图却一直是纸底，直到刷新
   useEffect(() => {
     const map = mapRef.current
-    if (!map || degraded || appliedStyleRef.current === styleKey) return
+    if (!map || appliedStyleRef.current === styleKey) return
     appliedStyleRef.current = styleKey
+    if (degraded) {
+      styleOkRef.current = false
+      setDegraded(false)
+    }
     map.setStyle(STYLE_URL[styleKey])
     // setStyle 清掉自定义层，style.load 里 addSceneLayers 会重挂
     map.easeTo({ pitch: styleKey === '3d' ? PITCH_3D : 0, duration: 400 })
@@ -423,8 +429,11 @@ export default function MapView({ trip }: { trip: Trip }) {
         */}
         <div ref={containerRef} className="bg-sunken" style={{ position: 'absolute', inset: 0 }} />
 
-        {/* 天数页签 —— 浮在地图上方居中 */}
-        <div className="pointer-events-none absolute inset-x-0 top-2.5 z-10 flex justify-center">
+        {/*
+          天数页签 —— 浮在地图上方居中。两侧各让 40px：右上角是缩放按钮，
+          天数一多页签铺满整行，390 宽时曾经把「+」压在 D7 底下点不到；左边对称让，居中不偏
+        */}
+        <div className="pointer-events-none absolute inset-x-10 top-2.5 z-10 flex justify-center">
           <div className="pointer-events-auto max-w-full overflow-x-auto px-2 [scrollbar-width:none]">
             <Segmented
               ariaLabel="按天筛选"

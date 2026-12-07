@@ -12,7 +12,7 @@
  *
  * 抹除规则见 packages/tripmd/src/sanitize.ts（白名单）与 leaks.ts（泄漏拦截）；发布步骤见 docs/PUBLISHING.md。
  */
-import { dataDir } from '@jjj/datadir'
+import { WEB_BUILD_DIRS, dataDir } from '@jjj/datadir'
 import { viteBuild } from './lib/build.ts'
 import { bold, die, dim, green, parseArgs, yellow } from './lib/cli.ts'
 import { STAGE_DIR, stagePublic, type StageResult } from './lib/stage-public.ts'
@@ -20,7 +20,7 @@ import { STAGE_DIR, stagePublic, type StageResult } from './lib/stage-public.ts'
 const args = parseArgs({ flags: ['--stage-only'], options: ['--base'] })
 const stageOnly = args.flag('--stage-only')
 const base = args.opt('--base')
-const OUT = 'dist-public'
+const OUT = WEB_BUILD_DIRS.public
 
 const src = dataDir()
 console.log(dim(`数据目录 ${src} → 公开版暂存 ${STAGE_DIR}`))

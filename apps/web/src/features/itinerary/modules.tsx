@@ -26,7 +26,7 @@ export function CostText({ cost }: { cost: NonNullable<TripEvent['cost']> }) {
   }
   return (
     <span
-      className="tnum shrink-0 whitespace-nowrap text-[15px] font-semibold tint-faved"
+      className="tnum shrink-0 whitespace-nowrap text-[15px] font-semibold tint-faved-text"
       title={cost.raw}
     >
       {formatMoney(cost.amount, cost.currency)}

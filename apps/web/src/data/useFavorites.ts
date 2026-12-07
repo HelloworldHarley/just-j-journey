@@ -21,7 +21,6 @@ export const storedIds = json((v): ReadonlySet<string> =>
 export interface Favorites {
   has(eventId: string): boolean
   toggle(eventId: string): void
-  count: number
   /** 给将来的 Agent 用：一次拿到全部收藏 */
   all(): string[]
 }
@@ -41,7 +40,6 @@ export function useFavorites(tripId: string): Favorites {
   return {
     has: (id) => ids.has(id),
     toggle,
-    count: ids.size,
     all: () => [...ids],
   }
 }

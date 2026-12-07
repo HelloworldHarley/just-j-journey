@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { builtinModules } from 'node:module'
 import { dirname, join, relative, sep } from 'node:path'
-import { TOOL_ROOT } from '@jjj/datadir'
+import { TOOL_ROOT, WEB_BUILD_DIRS } from '@jjj/datadir'
 
 /**
  * 架构测试共用的源码扫描：列出生产源码、剥掉注释、抽出 import。
@@ -15,7 +15,7 @@ export interface Source {
   code: string
 }
 
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'dist-check', 'dist-public', '.public-data'])
+const SKIP_DIRS: ReadonlySet<string> = new Set(['node_modules', ...Object.values(WEB_BUILD_DIRS)])
 
 /** 测试不算生产代码：`*.test.ts(x)` 与任何一层叫 `test` 的目录（含 tripmd 的 test/support） */
 export function isTestPath(rel: string): boolean {

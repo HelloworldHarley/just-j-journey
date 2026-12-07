@@ -1,4 +1,4 @@
-import type { Space, Trip, TripSummary, Visibility } from '@jjj/schema'
+import type { Space, Trip, Visibility } from '@jjj/schema'
 import {
   CALENDAR_FILE,
   CALENDAR_INDEX_FILE,
@@ -18,7 +18,7 @@ import {
   tripFile,
   type CalendarIndex,
 } from '@jjj/tripmd'
-import { TripNotFoundError, type TripRepository } from './TripRepository.ts'
+import { TripNotFoundError, type TripListing, type TripRepository } from './TripRepository.ts'
 import { VISIBILITY_ENDPOINT, type VisibilityRequest } from './visibility-api.ts'
 
 /**
@@ -36,21 +36,22 @@ export class MarkdownTripRepository implements TripRepository {
 
   constructor(private readonly base = `${import.meta.env.BASE_URL}${SITE_DATA_DIR}`) {}
 
-  async listTrips(): Promise<TripSummary[]> {
+  async listTrips(): Promise<TripListing> {
     const res = await fetch(`${this.base}/${MANIFEST_FILE}`)
     if (!res.ok) throw new Error(`行程清单加载失败（HTTP ${res.status}）— 运行 pnpm data:check 生成`)
     // 有哪些行程只有清单知道：dev 服务器现算（示范目录也在），构建产物里是 data:check 写的文件。
     // 浏览器不认识任何一个具体 id —— 示范数据是数据目录的事
     const ids = manifestIds(await res.json())
 
-    // 一份坏文件不该拖垮整个首页：坏的跳过并在控制台报出，其余照常
+    // 一份坏文件不该拖垮整个首页，也不该悄悄消失：坏的单独列出来（首页画成「打不开」的卡），其余照常。
+    // 顺序是首页的事（homeSections），这里不排
     const settled = await Promise.allSettled(ids.map((id) => this.getTrip(id)))
-    const out: TripSummary[] = []
+    const listing: TripListing = { trips: [], failed: [] }
     settled.forEach((r, i) => {
-      if (r.status === 'fulfilled') out.push(summarize(r.value))
-      else console.error(`[jjj] 行程 ${ids[i]} 解析失败：`, r.reason)
+      if (r.status === 'fulfilled') listing.trips.push(summarize(r.value))
+      else listing.failed.push({ id: ids[i]!, message: r.reason instanceof Error ? r.reason.message : String(r.reason) })
     })
-    return out.sort((a, b) => b.dates.start.localeCompare(a.dates.start))
+    return listing
   }
 
   async getTrip(id: string): Promise<Trip> {

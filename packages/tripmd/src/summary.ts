@@ -42,6 +42,7 @@ export function summarize(trip: Trip): TripSummary {
     travelers: trip.travelers,
     dayCount: trip.days.length,
     eventCount: trip.days.reduce((n, d) => n + d.events.length, 0),
+    eventIds: trip.days.flatMap((d) => d.events.map((e) => e.id)),
     bookingCount: trip.days.reduce((n, d) => n + todoCount(d.events), 0),
     dayShape: trip.days.map((d) => ({ index: d.index, ...dayComposition(d) })),
   }

@@ -30,7 +30,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { TOOL_ROOT, dataDir, insideDir, mimeOf, readManifestIds, readTrip, strayDirs, tripDirs } from '@jjj/datadir'
+import { TOOL_ROOT, WEB_BUILD_DIRS, dataDir, insideDir, mimeOf, readManifestIds, readTrip, strayDirs, tripDirs } from '@jjj/datadir'
 import { PLAN_FILE, isFixtureId, publicPlan } from '@jjj/tripmd'
 import { viteBuild } from './lib/build.ts'
 import { headlessChromium } from './lib/chrome.ts'
@@ -43,7 +43,7 @@ const isPublic = args.flag('--public')
 const BASE = args.opt('--base') ?? '/just-j-journey/'
 /** 给了 --dir 就验那份现成的产物；否则构建到独立目录，不覆盖手动 `pnpm build` 的 dist */
 const given = args.opt('--dir')
-const OUT = given ? resolve(TOOL_ROOT, given) : join(TOOL_ROOT, 'apps/web/dist-check')
+const OUT = given ? resolve(TOOL_ROOT, given) : join(TOOL_ROOT, 'apps/web', WEB_BUILD_DIRS.check)
 
 const fails: string[] = []
 const ok = (msg: string) => console.log(`${green('✓')} ${msg}`)
@@ -67,8 +67,8 @@ if (given) {
       die(e instanceof Error ? e.message : String(e))
     }
   }
-  console.log(dim(`vite build --base=${BASE} → apps/web/dist-check${isPublic ? '（公开版）' : ''}`))
-  viteBuild({ outDir: 'dist-check', base: BASE, publicData: isPublic ? STAGE_DIR : undefined, quiet: true })
+  console.log(dim(`vite build --base=${BASE} → apps/web/${WEB_BUILD_DIRS.check}${isPublic ? '（公开版）' : ''}`))
+  viteBuild({ outDir: WEB_BUILD_DIRS.check, base: BASE, publicData: isPublic ? STAGE_DIR : undefined, quiet: true })
 }
 
 // ── 结构层 ──────────────────────────────────────────────────────

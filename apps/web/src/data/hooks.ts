@@ -6,8 +6,8 @@ import {
   type UseQueryResult,
 } from '@tanstack/react-query'
 import { createContext, useContext } from 'react'
-import type { Space, Trip, TripSummary, Visibility } from '@jjj/schema'
-import type { TripRepository } from './TripRepository.ts'
+import type { Space, Trip, Visibility } from '@jjj/schema'
+import type { TripListing, TripRepository } from './TripRepository.ts'
 
 export const RepositoryContext = createContext<TripRepository | null>(null)
 
@@ -17,7 +17,7 @@ export function useRepository(): TripRepository {
   return repo
 }
 
-export function useTripList(): UseQueryResult<TripSummary[]> {
+export function useTripList(): UseQueryResult<TripListing> {
   const repo = useRepository()
   return useQuery({ queryKey: ['trips'], queryFn: () => repo.listTrips() })
 }

@@ -13,8 +13,9 @@ describe('dayBarLayout', () => {
   it('超过 12 天缝隙收窄到 1px', () => {
     expect(dayBarLayout(13, false).gap).toBe(1)
   })
-  it('一个月的长行程条宽触底 3px', () => {
-    expect(dayBarLayout(31, true).barW).toBe(3)
+  it('长行程条宽触底 3px：宽屏一个月，窄屏 25 天', () => {
+    expect(dayBarLayout(31, false).barW).toBe(3)
+    expect(dayBarLayout(25, true).barW).toBe(3)
   })
   it('窄屏块宽 80，宽屏 104', () => {
     expect(dayBarLayout(5, true).blockW).toBe(80)
@@ -27,16 +28,18 @@ describe('dayBarLayout', () => {
       for (let n = 1; n <= 100; n++) {
         const { blockW, gap, barW } = dayBarLayout(n, narrow)
         expect(n * barW + (n - 1) * gap).toBeLessThanOrEqual(blockW + 1e-9)
-        if (n * 3 + (n - 1) * gap <= 2 * (narrow ? 80 : 104)) expect(barW).toBeGreaterThanOrEqual(3)
+        if (n * 3 + (n - 1) * gap <= (narrow ? 100 : 208)) expect(barW).toBeGreaterThanOrEqual(3)
       }
     }
-    expect(dayBarLayout(31, true).blockW).toBe(31 * 3 + 30)
+    expect(dayBarLayout(25, true).blockW).toBe(25 * 3 + 24)
   })
 
-  it('块最多加宽到两倍：再长的行程条才变细，不把标题那一栏挤没', () => {
-    expect(dayBarLayout(78, true).blockW).toBe(160)
+  it('块的加宽有上限：窄屏 100px、宽屏 208px，再长的行程条才变细，不把标题那一栏挤没', () => {
+    // 窄屏曾经也能加宽到两倍（160px）：35 天的行程在 390 宽的卡片上只给标题留下两个字
+    expect(dayBarLayout(35, true).blockW).toBe(100)
+    expect(dayBarLayout(78, true).blockW).toBe(100)
     expect(dayBarLayout(78, false).blockW).toBe(208)
-    expect(dayBarLayout(78, true).barW).toBeLessThan(3)
+    expect(dayBarLayout(35, true).barW).toBeLessThan(3)
   })
 })
 

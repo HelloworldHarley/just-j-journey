@@ -395,6 +395,8 @@ export const TripSummarySchema = TripSchema.pick({
   travelers: z.number().int().positive().optional(),
   dayCount: z.number().int().positive(),
   eventCount: z.number().int().nonnegative(),
+  /** 全部事件的 id —— 首页的收藏数只数还在的事件（收藏按 id 存在浏览器里，改了标题的事件换了 id） */
+  eventIds: z.array(z.string()),
   /** 还有几项没订 —— 卡片上唯一一个「需要你行动」的数字 */
   bookingCount: z.number().int().nonnegative(),
   /**

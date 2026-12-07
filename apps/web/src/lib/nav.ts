@@ -8,9 +8,12 @@ import { useLocation, useNavigate } from 'react-router-dom'
  * 所以锚点放进路由 state，列表进场后自己滚过去。
  */
 
-/** 列表里一天那一节的 DOM id */
+/**
+ * 列表里一天那一节的 DOM id。带冒号：手写的事件 id 只能用字母、数字、`-`、`_`，写不出它 ——
+ * 曾经是 `day-2`，作者写 `id: day-2` 的那张卡就和 Day 2 的分区重了 id，「跳到 Day 2」落进了 Day 1
+ */
 export function dayAnchor(index: number): string {
-  return `day-${index}`
+  return `day:${index}`
 }
 
 interface ListFocusState {

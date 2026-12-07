@@ -34,8 +34,8 @@ export function TipsSheet({ tips, onClose }: { tips: SpaceTip[]; onClose: () => 
       <p className="mt-1 text-[12.5px] text-graphite">攻略有用的话，请我喝杯咖啡。</p>
       {images.length > 0 && (
         <div className="-mx-5 mt-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {images.map((t) => (
-            <figure key={t.image} className="w-[220px] shrink-0 snap-center">
+          {images.map((t, i) => (
+            <figure key={i} className="w-[220px] shrink-0 snap-center">
               <img src={repo.assetUrl(t.image!)} alt={`${t.label}打赏二维码`} className="h-[220px] w-[220px] rounded-xl bg-paper object-contain" />
               <figcaption className="mt-2 text-center text-[12.5px] text-graphite">{t.label}</figcaption>
             </figure>
@@ -44,9 +44,9 @@ export function TipsSheet({ tips, onClose }: { tips: SpaceTip[]; onClose: () => 
       )}
       {links.length > 0 && (
         <div className="mt-4 grid gap-2">
-          {links.map((t) => (
+          {links.map((t, i) => (
             <a
-              key={t.url}
+              key={i}
               href={t.url}
               target="_blank"
               rel="noreferrer"

@@ -35,8 +35,8 @@ export function mustFailToParse(id: string): boolean {
   return FIXTURE_ROLES[id]?.mustFail === true
 }
 
-/** 完整版 dev 首页列哪些：入册的行程，加上要上首页的示范目录 */
-export function devHomeEntries(entries: readonly ManifestEntry[]): ManifestEntry[] {
+/** 完整版 dev 首页列哪些：入册的行程，加上要上首页的示范目录（解析不过的只有 id，同一条规则） */
+export function devHomeEntries<T extends { id: string }>(entries: readonly T[]): T[] {
   return entries.filter((e) => !isFixtureId(e.id) || FIXTURE_ROLES[e.id]?.devHome === true)
 }
 
