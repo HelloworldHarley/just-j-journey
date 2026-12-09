@@ -61,7 +61,7 @@ currency: JPY
 
 ```trip-transports
 - what: 去程航班
-  transport: {mode: flight, carrier: 全日空 ANA, number: NH971 · NH1715, from: PVG T2, to: KIX T1, hide: from, dep_date: "2026-11-13", dep_time: "08:15", arr_time: "09:20", arr_day_offset: 1, duration: 24h05m, baggage: 2 件 23kg, stops: [{airport: HND, wait: 14h30m}]}
+  transport: {mode: flight, carrier: 全日空 ANA, number: NH971 · NH1715, from: CAN T1, to: KIX T1, hide: from, dep_date: "2026-11-13", dep_time: "08:15", arr_time: "09:20", arr_day_offset: 1, duration: 24h05m, baggage: 2 件 23kg, stops: [{airport: HND, wait: 14h30m}]}
 ```
 
 ## 住宿
@@ -133,6 +133,7 @@ time: afternoon
 category: food
 place: 锦市场
 cost: 约 ¥3000/人
+to_next: {mode: walk, minutes: 5}
 ```
 
 边走边吃。**注意大多数摊位 17:00 前后就收摊**，别拖到太晚。

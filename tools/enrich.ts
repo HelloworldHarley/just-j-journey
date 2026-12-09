@@ -25,7 +25,6 @@ import {
   formatLatLng,
   missingCoords,
   parse,
-  placeQuery,
   planLabel,
   routableLegs,
   serializeGeometry,
@@ -34,6 +33,7 @@ import {
 } from '@jjj/tripmd'
 import { TOOL_ROOT, dataDir, isDefaultDataDir, planFile, readGeometry, readTrip, writeDataFile } from '@jjj/datadir'
 import { bold, die, dim, green, parseArgs, red, sleep, yellow } from './lib/cli.ts'
+import { geocodeQueries, judgeHit } from './lib/geocode.ts'
 
 const DATA = dataDir()
 if (!isDefaultDataDir(DATA)) console.log(dim(`数据目录 ${DATA}`))
@@ -178,24 +178,6 @@ async function orsRoute(apiKey: string, want: Want): Promise<string | null> {
 
 // ── 地理编码 ────────────────────────────────────────────────────
 
-/** 命中这些说明只匹配到了行政区划，不是那个具体地点 —— 一律标低置信度 */
-const COARSE = new Set([
-  'city',
-  'town',
-  'village',
-  'hamlet',
-  'county',
-  'state',
-  'country',
-  'region',
-  'province',
-  'municipality',
-  'administrative',
-  'suburb',
-  'neighbourhood',
-  'postcode',
-])
-
 interface Hit {
   place: Place
   query: string
@@ -234,7 +216,7 @@ async function geocode(trip: Trip): Promise<void> {
   const hits: Hit[] = []
   let first = true
   for (const place of missing) {
-    const tries = candidates(place)
+    const tries = geocodeQueries(place)
     let result: Awaited<ReturnType<typeof search>> | null = null
     for (const q of tries) {
       if (!first) await sleep(1200) // Nominatim 硬性限速 1 次/秒
@@ -247,7 +229,7 @@ async function geocode(trip: Trip): Promise<void> {
       continue
     }
 
-    const hit = judge(place, result.query, result.top, box, tries[0]!)
+    const hit = hitOf(place, result.top, result.query, tries, box)
     hits.push(hit)
     const mark = hit.doubt ? yellow('⚠') : green('✓')
     console.log(
@@ -305,27 +287,6 @@ function viewbox(trip: Trip): [number, number, number, number] | null {
   return [Math.min(...lngs) - pad, Math.min(...lats) - pad, Math.max(...lngs) + pad, Math.max(...lats) + pad]
 }
 
-/**
- * 一个地点要试的查询词，从最全到最短。
- *
- * `en:` 字段的文档写着「geocoding 优先用它」—— 中文名字在 OSM 里基本查不到。
- * 但作者写的 en 往往是「主名 + 地标 + 城市」（`Elliott's Oyster House Pier 56 Seattle`），
- * 而 Nominatim 的自由文本搜索对这种拼串很挑，整串一个字都匹配不上。于是逐步退让：
- * 先去掉逗号后的后缀，再一个个丢掉末尾的词，直到只剩两个词为止。
- * 越退越可能匹配到别的东西 —— 所以实际用了哪个词会打在清单上，由人过目。
- */
-function candidates(place: Place): string[] {
-  const full = placeQuery(place)
-  const out = [full]
-  let words = full.split(',')[0]!.trim().split(/\s+/)
-  while (words.length >= 2) {
-    const q = words.join(' ')
-    if (!out.includes(q)) out.push(q)
-    words = words.slice(0, -1)
-  }
-  return out
-}
-
 interface NominatimHit {
   lat: string
   lon: string
@@ -359,30 +320,18 @@ async function search(
   }
 }
 
-/** 结果可不可信 —— 由工具说清楚理由，由人拍板。偏 20 公里的点比没有点更糟。 */
-function judge(
-  place: Place,
-  query: string,
-  top: NominatimHit,
-  box: [number, number, number, number] | null,
-  full: string,
-): Hit {
+/** Nominatim 的一条结果 → 待过目的一条：坐标、显示名在这里取，可不可信交给 judgeHit */
+function hitOf(place: Place, top: NominatimHit, query: string, queries: string[], box: [number, number, number, number] | null): Hit {
   const lat = Number(top.lat)
   const lng = Number(top.lon)
-  const dropped = full.split(/\s+/).length - query.split(/\s+/).length
-  const doubts: string[] = []
-  if (!place.nameEn) doubts.push('没有 en: 名，按中文名查的')
-  // 丢一个词多半只是甩掉「Seattle」这类冗余；丢两个以上就开始丢掉限定信息了
-  if (dropped >= 2) doubts.push(`查询词从 ${dropped + query.split(/\s+/).length} 个词砍到 ${query.split(/\s+/).length} 个才查到`)
-  if (top.addresstype && COARSE.has(top.addresstype)) doubts.push(`只匹配到 ${top.addresstype} 中心`)
-  if (box && (lng < box[0] || lng > box[2] || lat < box[1] || lat > box[3])) doubts.push('落在行程范围之外')
+  const inBox = box && lng >= box[0] && lng <= box[2] && lat >= box[1] && lat <= box[3]
   return {
     place,
     query,
     lat,
     lng,
     display: top.display_name,
-    doubt: doubts.length ? `⚠ ${doubts.join('；')}` : '',
+    doubt: judgeHit({ place, query, queries, addresstype: top.addresstype, inBox }),
   }
 }
 
@@ -418,7 +367,7 @@ function writeCoords(hits: Reviewed[]): void {
 
 // ── 派活 ────────────────────────────────────────────────────────
 //
-// 放在文件末尾是必须的，不是风格：顶层 await 会在上方那些 `const`（COARSE）
+// 放在文件末尾是必须的，不是风格：顶层 await 会在上方那些 `const`（REVIEW_FILE）
 // 初始化之前就跑完，写在前面必然撞 TDZ。
 
 if (args.flag('--geocode')) {

@@ -203,6 +203,34 @@ describe('sanitize · 住宿 / 租车 / 地点', () => {
     }
   })
 
+  describe('家（home）和民宿一样是私密住宅', () => {
+    const asHome = (src: string): string => src.replaceAll('category: homestay', 'category: home')
+
+    it('坐标模糊、en / note / url / gmaps_place_id 全删且进黑名单；住宿备注抹掉；进出的路去掉时长与说明', () => {
+      const before = load(asHome(md))
+      const { trip: after, secrets } = sanitize(before)
+      const home = after.places.find((p) => p.category === 'home')!
+      expect(home.coord).toEqual([139.12, 35.65])
+      expect(absent(home, ['nameEn', 'note', 'url', 'gmapsPlaceId'])).toEqual([])
+      expect(secrets).toContainEqual(expect.objectContaining({ kind: 'coord', coord: [139.12345, 35.65432] }))
+      expect(secretValues(before)).toEqual(expect.arrayContaining(['777 Made Up Road', '门牌在邮箱后面', '自助入住']))
+      expect('note' in after.stays[0]!).toBe(false)
+      const homeId = before.places.find((p) => p.category === 'home')!.id
+      const legs = after.days.flatMap((d) => d.legs).filter((l) => l.from === homeId || l.to === homeId)
+      expect(legs.length).toBeGreaterThanOrEqual(2)
+      for (const l of legs) expect(l, l.id).toMatchObject({ durationMin: null, distanceKm: null })
+    })
+
+    it('住宿名与地点名写得不一样、入住卡在家里：这条住宿照样抹备注', () => {
+      const renamed = edit(edit(asHome(md), '- what: 山间小屋\n', '- what: 小屋整租\n'), 'detail: 山间小屋', 'detail: 小屋整租')
+      const t = load(renamed)
+      const stay = t.stays.find((s) => s.what === '小屋整租')!
+      expect(t.places.find((p) => p.id === stay.placeId)?.category).not.toBe('home')
+      const out = sanitize(t).trip.stays.find((s) => s.what === '小屋整租')!
+      expect('note' in out).toBe(false)
+    })
+  })
+
   it('没人引用的地点不发：界面永远不画它，留着只是多一份风险', () => {
     const extra = edit(md, '- name: 京都站\n', '- name: 朋友家\n  en: 2-14 Example-cho\n  coord: 35.61835, 139.70315\n  category: transit\n  note: 车库码 0614\n- name: 京都站\n')
     const t = load(extra)

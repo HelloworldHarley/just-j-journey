@@ -13,7 +13,7 @@ export { setFrontmatterScalar, setPlaceCoords } from './edits.ts'
 // 一份行程的派生量
 export { summarize, dayComposition } from './summary.ts'
 export { bookingState, BOOKING_LABEL, daySpan, eventGap, isAllDay, isPeriod, isPoint, isTimeRange, timeLabel, todoCount } from './event.ts'
-export { journeyMode, legsOf, missingCoords, nightsOf, resolveDetails, ticketOf, type ResolvedDetails } from './resolve.ts'
+export { journeyMode, legsOf, missingCoords, nightsOf, resolveDetails, stayAtHome, ticketOf, type ResolvedDetails } from './resolve.ts'
 export { timelineDates, dayOffsetOf } from './transport-dates.ts'
 export { buildBudget, groupKeyOf } from './budget.ts'
 export { toIcs } from './ics.ts'

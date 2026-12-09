@@ -60,7 +60,7 @@ export const CostSchema = z.object({
 
 /** 中转站/换乘点。时长未填时 UI 画等宽段并留「待填」空位。 */
 export const TransportStopSchema = z.object({
-  /** 中转到达点：机场/换乘站/停靠港，如 "ICN" */
+  /** 中转到达点：机场/换乘站/停靠港，如 "TPE" */
   airport: z.string().optional(),
   /** 异地中转的再出发点（与 airport 不同才写，如跨站换乘） */
   depAirport: z.string().optional(),
@@ -86,7 +86,7 @@ export const TransportStopSchema = z.object({
  * 只有「舱位格」的三样：班次号 / 客舱 / 座位。托运（含直挂）、退改是整张票的事，住顶层。
  */
 export const TransportLegSchema = z.object({
-  /** 该段班次号，如 "KE 882" */
+  /** 该段班次号，如 "BR 712" */
   number: z.string().optional(),
   /** 该段客舱/座席 */
   cabin: z.string().optional(),
@@ -119,7 +119,7 @@ export const TransportSchema = z.object({
   carrier: z.string().optional(),
   /** 班次号：航班号/车次/船班，如 "NH178"；多段可写 "DL281 · DL167" */
   number: z.string().optional(),
-  /** 出发点：机场/车站/港口/城市，如 "PVG T2" */
+  /** 出发点：机场/车站/港口/城市，如 "CAN T2" */
   from: z.string().optional(),
   /** 到达点 */
   to: z.string().optional(),
@@ -153,7 +153,7 @@ export const TransportSchema = z.object({
   durationMin: z.number().int().positive().nullable().default(null),
   /** 客舱/座席类型，如 "经济舱" / "指定席"。中转前后不同时写进 legs，这里留联程共同值 */
   cabin: z.string().optional(),
-  /** 座位号，如 "48J"。中转前后不同时写进 legs */
+  /** 座位号，如 "52K"。中转前后不同时写进 legs */
   seat: z.string().optional(),
   /** 托运，如 "1 件" / "0 件"；中转票把直挂并在后面："1 件 · 直挂" */
   baggage: z.string().optional(),

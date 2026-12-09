@@ -42,7 +42,7 @@ currency: JPY
   cost: $842 + 她的票待定
   transport:
     - {traveler: 我, mode: flight, carrier: 达美 Delta, from: LAX T2, to: HND T3, hide: from, dep_date: "2026-11-19", dep_time: "08:05", arr_time: "15:30", arr_day_offset: 1, duration: 14h25m, cabin: 经济舱, baggage: 2 件 · 直挂, refund: 改签 $200 起, price: "$842", stops: [{airport: SEA, arr_time: "10:55", dep_time: "13:35", leg: 2h50m, wait: 2h40m}], legs: [{number: DL7, seat: 36C}, {number: DL167, seat: 22A}]}
-    - {traveler: 她, mode: flight, from: PVG, to: HND, hide: from, note: 票未定，全部槽位等着填}
+    - {traveler: 她, mode: flight, from: CAN, to: HND, hide: from, note: 票未定，全部槽位等着填}
 - what: 新干线 · 小田原→京都
   cost: "¥11,220 × 2 = ¥22,440"
   transport: {mode: hsr, carrier: JR 东海, number: ひかり 635 → のぞみ 219, from: 小田原, to: 京都, dep_time: "09:12", arr_time: "11:14", duration: 2h02m, cabin: 指定席, baggage: 特大行李需预约行李位, price: "¥11,220/人", stops: [{station: 名古屋, arr_time: "10:19", dep_time: "10:31", leg: 1h07m, wait: 12m}]}
@@ -55,7 +55,7 @@ currency: JPY
 - what: 返程 · 各自起飞
   cost: $715 + 她的票待定
   transport:
-    - {traveler: 她, mode: flight, from: KIX, to: PVG, hide: to, dep_time: "19:05", note: 票未定}
+    - {traveler: 她, mode: flight, from: KIX, to: CAN, hide: to, dep_time: "19:05", note: 票未定}
     - {traveler: 我, mode: flight, carrier: 联合 United, number: UA34, from: KIX T1, to: SFO, hide: to, dep_time: "18:30", arr_time: "11:10", arr_date: 2026-11-23, duration: 9h40m, cabin: 经济舱, baggage: 2 件 23kg, refund: 不可退，改签 $150 起, price: "$715", note: 东行跨日期变更线，同日上午落地 —— 必须显式写 arr_date，钟点回卷推不出来}
 ```
 
@@ -174,6 +174,8 @@ currency: JPY
 - name: 莫利亚三宫本店
   en: Mouriya Kobe Beef Sannomiya
   category: food
+- name: 朋友家（三宫）
+  category: home
 - name: 神户机场海上码头
   en: Kobe Airport Bay Shuttle Terminal
   category: transit
@@ -205,7 +207,7 @@ detail: 去程航班
 to_next: {mode: rail, minutes: 40, label: 京急线直通浅草线}
 ```
 
-我从洛杉矶经西雅图转机，前一天起飞、次日下午落地（西行跨日期变更线）；她从上海直飞，票还没买。
+我从洛杉矶经西雅图转机，前一天起飞、次日下午落地（西行跨日期变更线）；她从广州直飞，票还没买。
 
 ### 入住 · 浅草豪景酒店
 
@@ -239,6 +241,7 @@ time: evening
 category: food
 place: 驹形泥鳅锅
 booking: {status: booked, note: 已订 19:00 两位，报手机尾号即可}
+to_next: {mode: walk, minutes: 10}
 ```
 
 两百年老店。时间写的是 `evening` —— 观察时间列显示「傍晚」而非具体时刻；预订状态是「已预订」灰调模块。
@@ -467,6 +470,7 @@ time: morning
 category: cafe
 place: 六曜社珈琲店
 cost: 约 ¥800/人
+to_next: {mode: bus, minutes: 20, label: 市巴士}
 ```
 
 昭和老咖啡店，自家烘焙配甜甜圈。
@@ -493,10 +497,21 @@ category: food
 place: 莫利亚三宫本店
 flags: [needs-booking]
 cost: 约 ¥8000/人
-to_next: {mode: rail, minutes: 20, label: Port Liner 到神户机场}
+to_next: {mode: walk, minutes: 10}
 ```
 
 铁板烧吧台位看现切现煎 —— 还没订位，标题旁是琥珀「待订」角标（没写 booking 块）。
+
+### 朋友家小坐
+
+```trip-event
+time: 14:45–15:00
+category: home
+place: 朋友家（三宫）
+to_next: {mode: drive, minutes: 15, label: 朋友开车送到码头}
+```
+
+朋友住三宫，饭后去家里取托她代收的快递，再搭她的车去码头。
 
 ### 海上巴士 · 神户→关西机场
 
@@ -578,4 +593,5 @@ icon: 🧪
 - **异地经停**：巴士在大阪梅田下客（阪急三番街）、换到新阪急酒店前再出发 —— 两个位置分列虚线两端下方
 - **巴士票**、**轮渡票**：不同交通方式的槽位文案（客运·班次 / 船司·班次、座位/舱位）
 - **待订角标**：神户牛只挂 flag 不写 booking 块
+- **住宅（`home`）**：朋友家小坐 —— 沙发图标、「住宅」标签；地点不写 en 和坐标，地图上不出点、也不进「缺坐标」提示，`enrich --geocode` 不拿它去查；公开版和民宿一样当私密地点
 - **东行同日到达**：UA34 起飞 18:30、同日 11:10 落地，右端日期不变

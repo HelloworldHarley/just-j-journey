@@ -24,7 +24,7 @@ import {
   type Variant,
 } from '@jjj/schema'
 import { isFuzzyTime } from './event.ts'
-import { adjacentLegs, detailIndex, legsOf, referencedPlaceIds, stayOfMorning } from './resolve.ts'
+import { adjacentLegs, detailIndex, isHome, legsOf, referencedPlaceIds, stayOfMorning } from './resolve.ts'
 import { timelineDates, type TimelineDates } from './transport-dates.ts'
 import { daysBetween, MIN_PER_DAY, parseClock } from './values.ts'
 
@@ -43,9 +43,9 @@ import { daysBetween, MIN_PER_DAY, parseClock } from './values.ts'
  *   卡在被藏那一端（家门口）时，它的地点、费用与前后两段路的时长、距离也不发 —— 哪端由作者的 hide 和时刻推（connectionCards）
  * - **钱照发**（Harley 2026-10-20）：住宿、租车、行程中间的长途、当场散项都是照着走一遍的人也要花的真实成本；
  *   只有接驳长途（带 hide 的去程、返程）的 cost 与票价不发 —— 从哪出发、买的什么票，每个人都不一样
- * - 民宿那条住宿的备注抹掉（入住说明、门锁密码最常写在那里）
- * - 民宿（homestay）坐标模糊到约 1 公里，英文名 / 备注 / 链接 / 地图 id 全抹（en 常常就是门牌）；
- *   进出民宿的那几段路、住在民宿的早上出门那段路去掉时长、距离与说明 —— 否则「步行 3 分钟到某咖啡馆」把模糊过的位置又算回来
+ * - 私密住宅（民宿 homestay、自己家或朋友家 home，`isPrivatePlace`）那条住宿的备注抹掉（入住说明、门锁密码最常写在那里）
+ * - 私密住宅坐标模糊到约 1 公里，英文名 / 备注 / 链接 / 地图 id 全抹（en 常常就是门牌）；
+ *   进出它的那几段路、住在那里的早上出门那段路去掉时长、距离与说明 —— 否则「步行 3 分钟到某咖啡馆」把模糊过的位置又算回来
  * - 没人引用的地点与长途不发：界面永远不画它们，留着只是多一份风险。地点按公开版自己的引用算
  * - **预订信息整个不进公开版**：booking 块与 needs-booking 标记是作者的订票进度，不是给读者的攻略
  * - **硬约束整块不进公开版**：从不渲染，写的却正是班次号、确认号这类排期脚手架
@@ -124,9 +124,9 @@ export function blurCoord(c: [number, number]): [number, number] {
   return [Math.round(c[0] * 100) / 100, Math.round(c[1] * 100) / 100]
 }
 
-/** 民宿 = 别人的家：位置模糊、能反查到门口的字段全抹。其他类别（酒店 / 景点 / 餐厅）是公开的商业地址 */
+/** 住宅（民宿 = 别人的家，住宅 = 自己家或朋友家）：位置模糊、能反查到门口的字段全抹。其他类别（酒店 / 景点 / 餐厅）是公开的商业地址 */
 export function isPrivatePlace(p: Pick<Place, 'category'>): boolean {
-  return p.category === 'homestay'
+  return p.category === 'homestay' || isHome(p)
 }
 
 // ── 长途 ────────────────────────────────────────────────────────

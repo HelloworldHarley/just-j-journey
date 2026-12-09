@@ -112,6 +112,8 @@ export interface DayFlow {
   /** Day 标题行号 —— 顺序/重叠警告挂在这里 */
   line: number
   events: TripEvent[]
+  /** 每个事件标题行的行号，与 events 同下标 */
+  eventLines: number[]
   legs: Leg[]
   /** 写了 to_next 的事件下标 → 该事件的行号 */
   toNext: Map<number, number>
@@ -191,6 +193,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
 
     const dv: Values<typeof DAY.fields> = rd.meta && !rd.meta.broken ? readRecord(bag, rd.meta.at, rd.meta.rec, DAY, `Day ${rd.index}`) : {}
     const events: TripEvent[] = []
+    const eventLines: number[] = []
     const legs: Leg[] = []
 
     // 先建事件，再串 leg —— to_next 需要知道下一个事件的地点
@@ -269,6 +272,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
         notes: v.notes ?? [],
         variants: re.variants,
       })
+      eventLines.push(re.line)
 
       const toNext = oneRecord(bag, v.to_next, `${where}的 \`to_next\` `)
       if (toNext) {
@@ -353,6 +357,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
       index: rd.index,
       line: rd.line,
       events,
+      eventLines,
       legs,
       toNext: new Map(pending.map((p) => [p.evIndex, p.line])),
       opening: { stay, declared: fromStay !== null },

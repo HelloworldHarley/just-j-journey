@@ -217,12 +217,12 @@ export function formatDurationCompact(min: number): string {
   return m === 0 ? `${h}h` : `${h}h${String(m).padStart(2, '0')}m`
 }
 
-/** 分钟 → 中文时长「2 小时 50 分」。正文、通勤条、日历导出都用它，比 "2h50m" 好读 */
+/** 分钟 → 中文时长「2 小时 50 分钟」。正文、通勤条、日历导出都用它，比 "2h50m" 好读；「30 分」读着像钟点的分，写全「分钟」 */
 export function formatDurationZh(min: number): string {
-  if (min < 60) return `${min} 分`
+  if (min < 60) return `${min} 分钟`
   const h = Math.floor(min / 60)
   const m = min % 60
-  return m === 0 ? `${h} 小时` : `${h} 小时 ${m} 分`
+  return m === 0 ? `${h} 小时` : `${h} 小时 ${m} 分钟`
 }
 
 // ── 坐标 ────────────────────────────────────────────────────────

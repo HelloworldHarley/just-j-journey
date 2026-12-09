@@ -114,7 +114,7 @@ export default function BudgetView({ trip }: { trip: Trip }) {
             segmentTitle={(g) => `${GROUPS[g].zh} ${formatMoney(model.byGroup[g], model.currency)}`}
           />
 
-          {/* 按类型的横向条形图。一趟行程实际出现的类型远少于 18 个上限，每根直接标注，不需要图例 */}
+          {/* 按类型的横向条形图。一趟行程实际出现的类型远少于 19 个上限，每根直接标注，不需要图例 */}
           <section className="mt-10">
             <h2 className="signage mb-4 text-[11px] text-graphite">按类目</h2>
             <div className={AMOUNT_GRID}>

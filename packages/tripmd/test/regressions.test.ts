@@ -349,6 +349,56 @@ ${event('派克市场', '08:45–11:10')}`
   })
 })
 
+describe('相邻事件换了地点要交代怎么走', () => {
+  // 曾经：漏写 to_next 时两张卡之间什么都不画，地图上那段路也没有 —— 解析照常通过，没人提醒
+  const day = (...events: string[]): string =>
+    wrap(
+      '## 地点表\n```trip-places\n- name: 甲馆\n  category: sight\n- name: 乙馆\n  category: sight\n```\n' +
+        '## Day 1 · 2026-10-01\n' +
+        events.join(''),
+    )
+  const missingLeg = (md: string) => parse(md).diagnostics.filter((d) => d.message.includes('不在同一个地方'))
+
+  it('两地不同、前一个没写 to_next → 一条警告，挂在前一个事件的标题行', () => {
+    const md = day(event('看甲', '"10:00"', 'place: 甲馆'), event('看乙', '"14:00"', 'place: 乙馆'))
+    const warns = missingLeg(md)
+    expect(warns).toHaveLength(1)
+    expect(warns[0]).toMatchObject({
+      severity: 'warning',
+      line: md.split('\n').indexOf('### 看甲') + 1,
+      message: 'Day 1：「看甲」和「看乙」不在同一个地方，中间这段路没有交代',
+    })
+    expect(warns[0]!.hint).toContain('`to_next: {mode: walk, minutes: 10}`')
+  })
+
+  it('同一个地点 → 不警告', () => {
+    const md = day(event('看甲', '"10:00"', 'place: 甲馆'), event('甲馆午饭', '"12:00"', 'place: 甲馆'))
+    expect(missingLeg(md)).toHaveLength(0)
+  })
+
+  it('有一个没写地点 → 不警告（不知道在哪，无从判断）', () => {
+    const md = day(event('看甲', '"10:00"', 'place: 甲馆'), event('自由活动', '"14:00"'))
+    expect(missingLeg(md)).toHaveLength(0)
+  })
+
+  it('to_next 的 mode 写错 → 只报 mode 那条错，不再叠这条警告', () => {
+    const md = day(
+      event('看甲', '"10:00"', 'place: 甲馆\nto_next: {mode: teleport, minutes: 10}'),
+      event('看乙', '"14:00"', 'place: 乙馆'),
+    )
+    expect(missingLeg(md)).toHaveLength(0)
+    expect(parse(md).diagnostics.some((d) => d.severity === 'error' && d.message.includes('teleport'))).toBe(true)
+  })
+
+  it('写了 to_next → 不警告', () => {
+    const md = day(
+      event('看甲', '"10:00"', 'place: 甲馆\nto_next: {mode: walk, minutes: 10}'),
+      event('看乙', '"14:00"', 'place: 乙馆'),
+    )
+    expect(missingLeg(md)).toHaveLength(0)
+  })
+})
+
 describe('旧写法不静默丢数据', () => {
   it('事件上的 `stay:` 与天上的 `lodging:` 都报错', () => {
     // 迁移到 trip-stays 之后，这两个键不再被读取。
@@ -413,14 +463,14 @@ describe('前置声明与 detail 引用', () => {
       `## 长途\n\`\`\`trip-transports\n${block}\n\`\`\`\n## Day 1 · 2026-10-01\n` +
         `### 抵达\n\`\`\`trip-event\ntime: "13:11"\ncategory: flight\ndetail: ${evDetail}\n\`\`\`\n`,
     )
-  const GOOD = '- what: 去程\n  cost: $842\n  transport: {mode: flight, from: PVG, to: SEA, arr_time: "13:11"}'
+  const GOOD = '- what: 去程\n  cost: $842\n  transport: {mode: flight, from: CAN, to: SEA, arr_time: "13:11"}'
 
   it('detail 引用让首个引用事件长出票面，detailRef 记住名字', () => {
     const trip = parse(journeys(GOOD, '去程')).trip!
     const ev = trip.days[0]!.events[0]!
     const ticket = resolveDetails(trip).journeyOf.get(ev.id)!.transports
     expect(ticket).toHaveLength(1)
-    expect(ticket[0]!.from).toBe('PVG')
+    expect(ticket[0]!.from).toBe('CAN')
     expect(ev.detailRef).toBe('去程')
     expect(trip.journeys[0]!.cost?.amount).toBe(842)
   })
@@ -582,6 +632,7 @@ describe('_broken 示范：每种写错都被报出', () => {
     ['error', 38, '`category`', 'sight /'],
     ['error', 48, 'sightseing', '`sight`'],
     ['error', 57, '下午三点半', '18:25'],
+    ['warning', 64, '不在同一个地方', 'to_next'],
     ['warning', 70, '`flgs`', '`flags`'],
     ['warning', 80, 'Kery Park', 'Kerry Park'],
     ['warning', 85, '超出了行程的 3 天', '天号从 1 数到最后一天'],
@@ -590,7 +641,7 @@ describe('_broken 示范：每种写错都被报出', () => {
     ['warning', 97, '没有去处', 'to_next'],
   ]
 
-  it('10 条诊断一条不少、一条不多，行程整体判失败', () => {
+  it('11 条诊断一条不少、一条不多，行程整体判失败', () => {
     const { trip, diagnostics } = parse(md)
     expect(trip).toBeNull()
     expect(diagnostics.map((d) => [d.severity, d.line])).toEqual(expected.map(([s, l]) => [s, l]))

@@ -21,3 +21,8 @@ export function showsField(value: string | undefined, showEmpty = SHOW_EMPTY_SLO
 export function shownTerms<T extends { value?: string | undefined }>(terms: readonly T[], showEmpty = SHOW_EMPTY_SLOTS): T[] {
   return terms.filter((t) => showsField(t.value, showEmpty))
 }
+
+/** 住宿模块留不留「待填」槽：住在自己家 / 朋友家没有订房那一套，写了的订房字段照画、没写的不留槽；其他住宿跟着站点走 */
+export function stayEmptySlots(home: boolean): boolean {
+  return !home && SHOW_EMPTY_SLOTS
+}

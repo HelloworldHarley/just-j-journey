@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adjacentLegs, detailIndex, legsOf, missingCoords, resolveDetails, stayOfMorning } from '../src/resolve.ts'
+import { adjacentLegs, detailIndex, legsOf, missingCoords, resolveDetails, stayAtHome, stayOfMorning } from '../src/resolve.ts'
 import { parse } from '../src/parse.ts'
 import { serialize } from '../src/serialize.ts'
 import type { Day, Place, Stay, Trip, TripEvent } from '@jjj/schema'
@@ -182,6 +182,14 @@ describe('missingCoords', () => {
     expect(missingCoords(t).map((p) => p.id)).toEqual(['nc'])
   })
 
+  it('家（home）永远不入列：住宅不送去地理编码，地图也不提示它缺坐标', () => {
+    const t = trip(
+      [day(1, '2026-10-01', [ev('e1', undefined, 'home'), ev('e2', undefined, 'nc')])],
+      [makePlace({ id: 'home', coord: null, category: 'home' }), place('nc', null)],
+    )
+    expect(missingCoords(t).map((p) => p.id)).toEqual(['nc'])
+  })
+
   it('住宿与租车取还点也算引用', () => {
     const t = trip(
       [day(1, '2026-10-01', [ev('e1', undefined, 'a')])],
@@ -257,5 +265,18 @@ describe('legsOf / adjacentLegs', () => {
     expect(ids(0)).toEqual(['open', 'ab'])
     expect(ids(1)).toEqual(['ab', undefined])
     expect(ids(2)).toEqual([undefined, undefined])
+  })
+})
+
+describe('stayAtHome', () => {
+  const places = new Map(
+    (['home', 'homestay', 'hotel'] as const).map((category) => [category, makePlace({ id: category, coord: null, category })]),
+  )
+
+  it('住宿指向「家」类地点才算住在家里；民宿、酒店、没挂地点的都不算', () => {
+    expect(stayAtHome({ placeId: 'home' }, places)).toBe(true)
+    expect(stayAtHome({ placeId: 'homestay' }, places)).toBe(false)
+    expect(stayAtHome({ placeId: 'hotel' }, places)).toBe(false)
+    expect(stayAtHome({ placeId: null }, places)).toBe(false)
   })
 })

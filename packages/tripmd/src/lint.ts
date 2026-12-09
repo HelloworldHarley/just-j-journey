@@ -84,6 +84,25 @@ export function lintDayOpening(bag: DiagnosticBag, flows: DayFlow[]): void {
   }
 }
 
+/**
+ * 同一天相邻两个事件在不同地点，前一个却没写 `to_next`：两张卡之间什么都不画，地图上也没有这段路。
+ * 有一个没写地点就不管（不知道在哪）；写了 to_next 但 mode 无效的已经报过错，不再叠一条
+ */
+export function lintMissingLegs(bag: DiagnosticBag, flows: DayFlow[]): void {
+  for (const flow of flows) {
+    flow.events.forEach((cur, i) => {
+      const prev = flow.events[i - 1]
+      if (!prev || prev.placeId === null || cur.placeId === null || prev.placeId === cur.placeId) return
+      if (flow.toNext.has(i - 1)) return
+      bag.warn(
+        flow.eventLines[i - 1]!,
+        `Day ${flow.index}：「${prev.title}」和「${cur.title}」不在同一个地方，中间这段路没有交代`,
+        `在「${prev.title}」的 trip-event 里加 \`to_next: {mode: walk, minutes: 10}\``,
+      )
+    })
+  }
+}
+
 /** 没人引用的前置记录：信息模块不会出现在行程里，大概率是漏了 detail: —— 提醒指到那条记录自己 */
 export function lintUnreferenced(
   bag: DiagnosticBag,

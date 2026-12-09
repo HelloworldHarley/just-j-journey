@@ -14,6 +14,7 @@ import {
   Mountain,
   Plane,
   Ship,
+  Sofa,
   Sunset,
   Ticket,
   TrainFront,
@@ -44,6 +45,8 @@ export const CATEGORY_ICON: Record<CategoryKey, LucideIcon> = {
   bar: Wine,
   hotel: Hotel,
   homestay: House,
+  // 自己家 / 朋友家：沙发 —— lucide 0.468 没有 HouseHeart，Home 又只是 House 的别名，和民宿分不开
+  home: Sofa,
   flight: Plane,
   rail: TrainFront,
   hsr: TrainFrontTunnel,

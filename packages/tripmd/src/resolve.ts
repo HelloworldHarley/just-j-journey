@@ -98,10 +98,22 @@ export function referencedPlaceIds(trip: Pick<Trip, 'days' | 'stays' | 'rentals'
  * chip 说 7 个而工具只查 5 个，是那种查起来很久的 bug。
  *
  * 未被引用的无坐标地点不算：它们本来就不上地图，也不值得去查。
+ * 住宅不算：私人住址永远不送去地理编码，作者不写坐标是有意的。
  */
 export function missingCoords(trip: Trip): Place[] {
   const referenced = referencedPlaceIds(trip)
-  return trip.places.filter((p) => p.coord === null && referenced.has(p.id))
+  return trip.places.filter((p) => p.coord === null && !isHome(p) && referenced.has(p.id))
+}
+
+/** 住宅 = 自己家或朋友家（`home`）。民宿是别人对外出租的房子，不算 */
+export function isHome(p: Pick<Place, 'category'>): boolean {
+  return p.category === 'home'
+}
+
+/** 这段住宿是不是住在自己家 / 朋友家 —— 是的话没有订房那一套（平台、房型、早餐、退改） */
+export function stayAtHome(stay: Pick<Stay, 'placeId'>, places: ReadonlyMap<string, Place>): boolean {
+  const place = stay.placeId === null ? undefined : places.get(stay.placeId)
+  return place !== undefined && isHome(place)
 }
 
 /**

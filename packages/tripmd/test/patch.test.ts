@@ -37,15 +37,15 @@ describe('set_transports', () => {
             traveler: '她',
             carrier: '达美',
             number: 'DL281',
-            from: 'PVG T1',
+            from: 'CAN T1',
             to: 'SEA',
             depTime: '10:15',
             arrTime: '13:11',
             durationMin: 715,
             baggage: '2 件 23kg',
-            stops: [{ airport: 'ICN', legMin: null, waitMin: 130 }],
+            stops: [{ airport: 'TPE', legMin: null, waitMin: 130 }],
           }),
-          makeTransport({ traveler: '我', from: 'SNA', to: 'SEA' }),
+          makeTransport({ traveler: '我', from: 'BOS', to: 'SEA' }),
         ],
       },
     ])
@@ -55,7 +55,7 @@ describe('set_transports', () => {
     expect(ts).toHaveLength(2)
     expect(ts[0]!.number).toBe('DL281')
     expect(ts[0]!.durationMin).toBe(715)
-    expect(ts[0]!.stops).toMatchObject([{ airport: 'ICN', waitMin: 130, legMin: null }])
+    expect(ts[0]!.stops).toMatchObject([{ airport: 'TPE', waitMin: 130, legMin: null }])
     expect(ts[1]!.traveler).toBe('我')
     expect(r.markdown).toContain('number: DL281')
     expect(r.markdown).toContain('duration: "11h55m"')

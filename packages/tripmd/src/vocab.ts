@@ -159,6 +159,11 @@ const CATEGORY_ALIASES: Readonly<Record<string, CategoryKey>> = {
   hostel: 'homestay',
   ryokan: 'homestay',
   minshuku: 'homestay',
+  // → home
+  house: 'home',
+  residence: 'home',
+  家: 'home',
+  自家: 'home',
   // → flight
   plane: 'flight',
   air: 'flight',

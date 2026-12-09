@@ -201,8 +201,8 @@ describe('时间工具', () => {
     expect(weekdayOf('2026-10-04')).toBe('周日')
   })
   it('时长的中文说法：网页和日历导出同一个', () => {
-    expect(formatDurationZh(45)).toBe('45 分')
+    expect(formatDurationZh(45)).toBe('45 分钟')
     expect(formatDurationZh(120)).toBe('2 小时')
-    expect(formatDurationZh(90)).toBe('1 小时 30 分')
+    expect(formatDurationZh(90)).toBe('1 小时 30 分钟')
   })
 })

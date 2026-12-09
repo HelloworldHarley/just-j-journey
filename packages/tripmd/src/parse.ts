@@ -27,7 +27,7 @@ import {
 } from './blocks.ts'
 import { travelerCount } from './cost.ts'
 import { buildDays } from './days.ts'
-import { checkCoordOutliers, lintDayFlow, lintDayOpening, lintUnreferenced } from './lint.ts'
+import { checkCoordOutliers, lintDayFlow, lintDayOpening, lintMissingLegs, lintUnreferenced } from './lint.ts'
 import { detailIndex } from './resolve.ts'
 import { daysBetween, stableId } from './values.ts'
 import { VISIBILITY } from './vocab.ts'
@@ -128,6 +128,7 @@ export function parse(src: string): ParseResult {
   // ── 语义 lint ──
   lintDayFlow(bag, flows)
   lintDayOpening(bag, flows)
+  lintMissingLegs(bag, flows)
   lintUnreferenced(bag, { journeys, stays, rentals }, refIndex.firstRef, detailLines)
   checkCoordOutliers(bag, [...places.values()], placeLines)
 

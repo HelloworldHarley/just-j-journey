@@ -223,8 +223,8 @@ describe('显示', () => {
     expect(formatMoney(1234)).toBe('1,234')
   })
   it('roundMoneyText 只动金额里的小数，时长、航站楼、距离不动（#44）', () => {
-    expect(roundMoneyText('$713.33')).toBe('$713')
-    expect(roundMoneyText('往返 $226.80')).toBe('往返 $227')
+    expect(roundMoneyText('$684.27')).toBe('$684')
+    expect(roundMoneyText('往返 $318.60')).toBe('往返 $319')
     expect(roundMoneyText('$1,908.5')).toBe('$1,909')
     expect(roundMoneyText('$12.5–20.4/人')).toBe('$13–20/人')
     expect(roundMoneyText('约 1.5 小时 · T1.5 · 2.5km · $8.6')).toBe('约 1.5 小时 · T1.5 · 2.5km · $9')

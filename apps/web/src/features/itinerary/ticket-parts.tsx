@@ -81,6 +81,7 @@ export function SlotText({
  * 「标签 + 值」一格：条款行、住宿卡的栏目、票面头行的预算都是它。
  * 值缺了完整版画待填槽，公开版整格不画 —— 标签、图标一起消失，不留悬空的「房型」二字。
  * `children` 给出时替代默认的 SlotText（星级画成 ★★★★ 那种）；`value` 仍用于判画不画。
+ * `showEmpty` 不给就跟着站点走（showsField 的默认）；住宅的住宿模块传 false（stayEmptySlots）。
  */
 export function Field({
   label,
@@ -88,6 +89,7 @@ export function Field({
   hint = '待填',
   icon,
   className,
+  showEmpty,
   children,
 }: {
   label: string
@@ -95,9 +97,10 @@ export function Field({
   hint?: string
   icon?: React.ReactNode
   className?: string
+  showEmpty?: boolean
   children?: React.ReactNode
 }) {
-  if (!showsField(value)) return null
+  if (!showsField(value, showEmpty)) return null
   return (
     <span className={`inline-flex items-center gap-1.5 ${className ?? ''}`}>
       {icon}
@@ -166,8 +169,8 @@ export function DateLine({ date, base }: { date?: string; base?: string }) {
 }
 
 /** 票面底部的条款行：客舱 / 托运 / 里程 / 保险 / 退改 这类成对的「标签 + 值」；一格都没有就整行不画 */
-export function TermsRow({ terms }: { terms: { label: string; value?: string }[] }) {
-  const shown = shownTerms(terms)
+export function TermsRow({ terms, showEmpty }: { terms: { label: string; value?: string }[]; showEmpty?: boolean }) {
+  const shown = shownTerms(terms, showEmpty)
   if (shown.length === 0) return null
   return (
     <div

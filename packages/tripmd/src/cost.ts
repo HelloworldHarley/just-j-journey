@@ -234,7 +234,7 @@ export function formatMoney(amount: number, currency?: string): string {
 }
 
 /**
- * 自由文本里的金额同样取整："$713.33" → "$713"，"往返 $226.80" → "往返 $227"。
+ * 自由文本里的金额同样取整："$684.27" → "$684"，"往返 $318.60" → "往返 $319"。
  * 票面 price、cost 原文、日历导出的费用行都用它。只动紧挨币种的数：「约 1.5 小时」「T1.5」「2.5km」原样
  */
 export function roundMoneyText(raw: string): string {

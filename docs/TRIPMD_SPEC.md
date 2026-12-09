@@ -126,7 +126,7 @@ visibility: public           # public（公开）进公开版（抹过敏感信�
       mode: flight                 # flight/rail/hsr/drive/ferry/bus…，默认 flight，决定图标与文案
       carrier: 达美 Delta           # 航司/铁路公司/船司
       number: DL281                # 航班号/车次/船班（直飞写这里；中转逐段写进 legs）
-      from: PVG T1                 # 出发点，带航站楼简写：PVG T1 / SNA A
+      from: CAN T1                 # 出发点，带航站楼简写：CAN T1 / BOS E
       to: SEA                      # 到达点（单航站楼机场不写）
       hide: from                   # 公开版藏起哪一端：去程写 from、返程写 to（见下「hide」）
       dep_time: "10:15"            # 出发当地时间
@@ -134,24 +134,24 @@ visibility: public           # public（公开）进公开版（抹过敏感信�
       arr_day_offset: 0            # 到达在出发后第几天：同日写 0、次日写 1；不写才按钟点回卷推（跨日期变更线，见下）
       duration: 11h55m             # 全程含中转
       cabin: 经济舱                 # 客舱/座席，如 经济舱 / 指定席（联程一致时写这里）
-      seat: 48J                    # 座位号（联程一致或单段时写这里）
+      seat: 52K                    # 座位号（联程一致或单段时写这里）
       baggage: 2 件 · 直挂          # 托运件数，中转票把「直挂」并在后面
       refund: 改签 $200 起          # 退改签政策（整张票一条）
       price: "$189"                # 票面单价（一人一张票），展示用；进预算的是上面的 cost
       stops:                       # 中转/停靠，按顺序
-        - airport: ICN T2          # 到达点（带航站楼）；异地换乘的再出发点写 dep_airport（同地不写）
+        - airport: TPE T2          # 到达点（带航站楼）；异地换乘的再出发点写 dep_airport（同地不写）
           arr_time: "13:55"        # 到达当地时间
           dep_time: "16:05"        # 再出发当地时间
           wait: 2h10m              # 停留时长
           leg: 2h50m               # 到达此中转点的前一段行进时长（跨时区时显式写，见下）
       legs:                        # 分段舱位行：中转前后各段的班次号 / 客舱 / 座位，
-        - {number: KE 882, cabin: 经济舱, seat: 48J}   # 顺序与行进段一致，数量必须 = stops + 1
-        - {number: KE 41, seat: 35J}                   # （对不上会警告）。只有这三样 —— 托运、退改
+        - {number: BR 712, cabin: 经济舱, seat: 52K}   # 顺序与行进段一致，数量必须 = stops + 1
+        - {number: BR 26, seat: 41A}                   # （对不上会警告）。只有这三样 —— 托运、退改
                                    # 是整张票的事，住顶层；缺的客舱从顶层 cabin 兜底
       note: 国际到达，过海关后行李转盘取行李   # 不进槽位的提醒才放这；航站楼写进地点名、直挂写进 baggage
     - traveler: 我
       mode: flight
-      from: SNA
+      from: BOS
       to: SEA
       hide: from
       note: 票未定 —— 其余字段全部留空，UI 渲染「待填」槽位
@@ -208,7 +208,7 @@ UI 渲染成机票式时间轴：左出发、右到达、实线行进、虚线�
 
 | 字段 | 什么时候必须写 |
 |---|---|
-| `arr_day_offset` | 跨日期变更线的航班。次日到达写 1；**跨日界线「同日到达」**（PVG 11:10 → SEA 10:40 当天，到达钟点比出发小）写 0 —— 写了 0 就是当天，不再按钟点回卷误推 +1 |
+| `arr_day_offset` | 跨日期变更线的航班。次日到达写 1；**跨日界线「同日到达」**（CAN 11:10 → SEA 10:40 当天，到达钟点比出发小）写 0 —— 写了 0 就是当天，不再按钟点回卷误推 +1 |
 | `dep_date` / `arr_date` | 直接照票面抄日期时；抵达型事件的航班其实前一天起飞时写 `dep_date` |
 | 中转的 `arr_date` / `dep_date` | 中转本身跨了日期变更线，且没写 `wait` |
 
@@ -238,7 +238,7 @@ UI 渲染成机票式时间轴：左出发、右到达、实线行进、虚线�
   note: 50K 券 + 补 5,000 点
 ```
 
-入住的**动作**照常写成当天的 `hotel` / `homestay` 事件并挂 `detail: 酒店名` ——
+入住的**动作**照常写成当天的 `hotel` / `homestay` / `home` 事件并挂 `detail: 酒店名` ——
 通常入住卡就是首次引用，住宿模块长在它身上。
 
 **只写日期也行**：`from: "2026-10-01"` 按入住 18:00、`to: "2026-10-03"` 按退房 10:00 算。
@@ -291,7 +291,8 @@ UI 渲染成机票式时间轴：左出发、右到达、实线行进、虚线�
   note: 5 选 1 未定，见附录
 ```
 
-- **坐标不确定就别写。** `pnpm enrich <行程目录> --geocode` 列出缺坐标的地点和查到的坐标，人工核对后加 `--apply` 写回 plan.md（只插一行 `coord:`，其余一字不动）。瞎写的坐标比没有坐标糟得多。
+- **坐标不确定就别写。** `pnpm enrich <行程目录> --geocode` 列出缺坐标的地点和查到的坐标，人工核对后加 `--apply` 写回 plan.md（只插一行 `coord:`，其余一字不动）。瞎写的坐标比没有坐标糟得多。`home`（住宅）不在其列。
+  `en` 里店名后面带了门牌（`Blue Door Noodle, 88 Harbor St`）会先按门牌查 —— 连锁店按店名查常常落到同名的另一家分店，退回按店名查到的会标出来。
 - 地点上不写「待定」：`tentative` 已退役，写了会提醒并忽略 —— 还没定的是那项安排，在事件的 `flags` 上写 `tentative`。
 - 同一地点全文用**完全一致**的名称。相似但不同的名字会得到一条警告和「是否指 X？」的建议；事件里写成了地点的英文名，建议会直接指到那个地点（「是否指「清水寺」（en: Kiyomizu-dera）？」）。
 - 两个地点的 `en` 不要一样 —— 地图深链与补坐标会搜到同一处（会警告）。
@@ -347,7 +348,7 @@ from_stay: {mode: walk, minutes: 22, km: 1.7, label: 顺 Westlake Ave 南行下�
 | 字段 | 必需 | 说明 |
 |---|:--:|---|
 | `time` | ✓ | 见下方「时间」 |
-| `category` | ✓ | 18 个枚举值之一，见下方「类别」 |
+| `category` | ✓ | 19 个枚举值之一，见下方「类别」 |
 | `place` | | 地点名。须与地点表一致。缺省则该事件不上地图 |
 | `flags` | | `tentative` `optional` `needs-booking`（`warning` 已废弃，见下方「状态」） |
 | `id` | | 一般不写。收藏星标和日历按事件 id 认人，见下方「事件 id」 |
@@ -426,7 +427,7 @@ notes:
 
 UI 把它们渲染成红色「注意」条目行，和 `#### 变体` 的「如果」条目行同一族。
 
-### 类别（五族十八类）
+### 类别（五族十九类）
 
 族决定颜色与筛选归属（玩=绿 / 吃=桃红 / 住=中性 / 行=蓝 / 事务=透明），类型决定图标和卡片上的两字标签。
 
@@ -442,6 +443,7 @@ UI 把它们渲染成红色「注意」条目行，和 `#### 变体` 的「如�
 | 吃 | `bar` | 酒吧 | 酒吧、屋顶酒廊、夜生活 |
 | 住 | `hotel` | 酒店 | 品牌酒店、度假村 |
 | 住 | `homestay` | 民宿 | Airbnb、木屋、町屋、旅馆 |
+| 住 | `home` | 住宅 | 自己家、朋友家 —— 不写地址和坐标（见下方说明） |
 | 行 | `flight` | 航班 | 起降 |
 | 行 | `rail` | 火车 | 城际铁路、Amtrak |
 | 行 | `hsr` | 高铁 | 高铁、新干线 |
@@ -455,9 +457,14 @@ UI 把它们渲染成红色「注意」条目行，和 `#### 变体` 的「如�
 > 写进上一个事件的 `to_next` —— 它们是行程的黏合剂，不是行程本身。
 > 如果一段乘车本身就是体验（观景列车、跨海渡轮看日落），按「玩」分类（`viewpoint`/`experience`）。
 
-大小写、全角半角、空格 / 下划线 / 连字符都不敏感（`Needs Booking`、`needs_booking` 是同一个），也认上表的中文类型名（`景点`、`餐厅`……）。这条对所有枚举都一样：类别、交通方式、`flags`、约束 `kind`、预订 `status`、`visibility`、`hide`。接受别名：`lodging`/`hotel` 旧写法→`hotel`、`cabin`/`airbnb`→`homestay`、`train`→`rail`、`shinkansen`/`bullet`→`hsr`、`boat`/`cruise`→`ferry`、`car`/`rental`→`drive`、`subway`/`metro`/`monorail`→`transit`、`restaurant`→`food`、`dessert`→`snack`、`attraction`/`museum`→`sight`、`tour`/`activity`→`experience`、`hike`/`trail`/`park`→`outdoor`、`scenic`/`sunset`→`viewpoint`、`shopping`→`logistics`。
+大小写、全角半角、空格 / 下划线 / 连字符都不敏感（`Needs Booking`、`needs_booking` 是同一个），也认上表的中文类型名（`景点`、`餐厅`……）。这条对所有枚举都一样：类别、交通方式、`flags`、约束 `kind`、预订 `status`、`visibility`、`hide`。接受别名：`lodging`/`hotel` 旧写法→`hotel`、`cabin`/`airbnb`→`homestay`、`house`/`residence`/`家`/`自家`→`home`、`train`→`rail`、`shinkansen`/`bullet`→`hsr`、`boat`/`cruise`→`ferry`、`car`/`rental`→`drive`、`subway`/`metro`/`monorail`→`transit`、`restaurant`→`food`、`dessert`→`snack`、`attraction`/`museum`→`sight`、`tour`/`activity`→`experience`、`hike`/`trail`/`park`→`outdoor`、`scenic`/`sunset`→`viewpoint`、`shopping`→`logistics`。
 
 > 住/行的颜色（中性/蓝）与玩/吃一样可以在首页的设置里自定义；`logistics` 透明底 —— 杂务不该抢眼。
+
+> **`home` 是私人住宅。** 自己家、朋友家在地点表里一律写 `category: home`，**与在那儿做什么无关** —— 去朋友家送东西的事件照实写 `logistics`，
+> 地点仍是 `home`：私密与否只看地点的类别。地点不写 `en`（门牌）也不写 `coord` —— 它在地图上不出点、不出「缺坐标」提示，
+> `enrich --geocode` 也永远不会拿它去查。住在家里的那段住宿没有订房那一套：写了的字段照常显示，没写的不出「待填」空位。
+> 公开版里它和民宿一样当私密地点（见「公开版」）。
 
 ### 交通方式（`to_next.mode`）
 
@@ -583,7 +590,7 @@ tips:                       # 可选 · 打赏入口，有一项就在名片上�
 
 ## 公开版抹除
 
-`pnpm build:public` 只收 `visibility: public` 的行程，每份过 `sanitize` —— 一张逐字段的策略表，每个字段写明公开、拿掉还是改写。作者要做的只有一件事：**给长途写 `hide`**（见上面「`hide`」）—— 被藏那一端的地点、时刻、日期不发，引用了带 `hide` 的长途的接驳卡清掉正文与注意条目，落在家门口那头的接驳卡连地点和费用也不发。其余规则是固定的：预订状态全去、民宿坐标模糊到约 1 公里、`trip-constraints` 整块不进公开版、不生成 `calendar.ics`……完整清单与理由见 [`PUBLISHING.md`](./PUBLISHING.md) §三。抹完的 plan.md 必须仍是合法 TripMD，构建时会再解析一遍并扫一遍敏感值。
+`pnpm build:public` 只收 `visibility: public` 的行程，每份过 `sanitize` —— 一张逐字段的策略表，每个字段写明公开、拿掉还是改写。作者要做的只有一件事：**给长途写 `hide`**（见上面「`hide`」）—— 被藏那一端的地点、时刻、日期不发，引用了带 `hide` 的长途的接驳卡清掉正文与注意条目，落在家门口那头的接驳卡连地点和费用也不发。其余规则是固定的：预订状态全去、民宿和住宅（`home`）坐标模糊到约 1 公里、`trip-constraints` 整块不进公开版、不生成 `calendar.ics`……完整清单与理由见 [`PUBLISHING.md`](./PUBLISHING.md) §三。抹完的 plan.md 必须仍是合法 TripMD，构建时会再解析一遍并扫一遍敏感值。
 
 ---
 
@@ -612,7 +619,7 @@ seattle/plan.md:80  警告  地点 "Kery Park" 未在 `trip-places` 中声明
 - 标题按 CommonMark 认：`#` 前面最多缩进 3 格（缩进 4 格是代码块）。
 - 不在任何 Day、附录里的正文不会出现在任何视图里 —— 有一句也警告。
 
-除了字段校验，解析器还会做四项语义检查：
+除了字段校验，解析器还会做五项语义检查：
 
 **1. 坐标离群** —— 地点按「彼此相距不超过 10 度」连成几团（经度绕一圈算，跨 180° 经线的行程不会被拆成两半），最大的一团是行程主体。其余每一团试一下常见手误（经度符号、纬度符号、经纬写反），改完整团都落进主体的是错误，逐个给出改法：
 
@@ -643,6 +650,15 @@ seattle/plan.md:80  警告  地点 "Kery Park" 未在 `trip-places` 中声明
 
 一天凭空从半路开始，列表和地图都看不出人是怎么到那儿的 —— 而缺的东西本来就不在纸上，
 作者自己极难发现。
+
+**5. 少了中间那一段** —— 同一天相邻两个事件都写了地点、地点不同，前一个却没写 `to_next`：
+
+```
+警告  Day 2：「派克市场」和「Kerry Park」不在同一个地方，中间这段路没有交代
+      在「派克市场」的 trip-event 里加 `to_next: {mode: walk, minutes: 10}`
+```
+
+同一个地点的两个事件（同一家店吃完再逛）、有一个没写地点的，都不提醒。
 
 ---
 

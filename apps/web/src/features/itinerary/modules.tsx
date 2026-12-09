@@ -4,7 +4,7 @@ import type { Place, Rental, Stay, TripEvent } from '@jjj/schema'
 import { nightsOf } from '@jjj/tripmd'
 import { formatMoney, formatMinutes, roundMoneyText, shortDate } from '../../lib/format.ts'
 import { Arrow, Dot, Field, SlotText, TermsRow, TimeStack } from './ticket-parts.tsx'
-import { showsField, shownTerms } from '../../lib/public.ts'
+import { showsField, shownTerms, stayEmptySlots } from '../../lib/public.ts'
 
 /**
  * 首次引用长出的**信息模块** —— 住宿 / 租车的票面卡。
@@ -40,6 +40,7 @@ export function CostText({ cost }: { cost: NonNullable<TripEvent['cost']> }) {
  * 下面两栏：左栏 平台 / 星级（几星就画几颗星），右栏 停车 / 早餐。
  * 只出现在入住当天那张卡上。缺的字段完整版渲染「待填」空位，之后补进 trip-stays 块；
  * 公开版缺就整格不画（Field 自己判），一栏空了整栏不画（shownTerms 判）。
+ * 住在自己家 / 朋友家（`home`）没有订房那一套：写了的订房字段照画，没写的不出「待填」空位（stayEmptySlots）。
  */
 interface StayCell {
   label: string
@@ -48,7 +49,7 @@ interface StayCell {
   node?: React.ReactNode
 }
 
-export function StayModule({ stay }: { stay: Stay }) {
+export function StayModule({ stay, home }: { stay: Stay; home: boolean }) {
   const nights = nightsOf(stay)
   const stars =
     stay.stars === undefined ? undefined : (
@@ -56,6 +57,7 @@ export function StayModule({ stay }: { stay: Stay }) {
         {'★'.repeat(stay.stars)}
       </span>
     )
+  const showEmpty = stayEmptySlots(home)
   const cols: StayCell[][] = [
     [
       { label: '平台', value: stay.platform },
@@ -66,7 +68,7 @@ export function StayModule({ stay }: { stay: Stay }) {
       { label: '早餐', value: stay.breakfast },
     ],
   ]
-    .map((col) => shownTerms(col))
+    .map((col) => shownTerms(col, showEmpty))
     .filter((col) => col.length > 0)
   return (
     <div className="mt-2.5 rounded-lg bg-[var(--paper-sunken)] px-3.5 py-2.5 text-[12px]">
@@ -78,7 +80,7 @@ export function StayModule({ stay }: { stay: Stay }) {
           {formatMinutes(stay.to.minute)}
         </span>
         <span className="text-graphite">{nights} 晚</span>
-        <Field label="房型" value={stay.room} />
+        <Field label="房型" value={stay.room} showEmpty={showEmpty} />
         {stay.cost && (
           <span className="ml-auto">
             <CostText cost={stay.cost} />
@@ -92,7 +94,7 @@ export function StayModule({ stay }: { stay: Stay }) {
               {col.map((c) => (
                 // 每格包一层块级盒：Field 是 inline-flex，直接放进 space-y 栏里会并排在同一行
                 <div key={c.label} className="flex">
-                  <Field label={c.label} value={c.value}>
+                  <Field label={c.label} value={c.value} showEmpty={showEmpty}>
                     {c.node}
                   </Field>
                 </div>
@@ -102,7 +104,7 @@ export function StayModule({ stay }: { stay: Stay }) {
         </div>
       )}
       {/* 与租车同构：缺的字段渲染「待填」空位，不是整行消失 */}
-      <TermsRow terms={[{ label: '退改', value: stay.refund }]} />
+      <TermsRow terms={[{ label: '退改', value: stay.refund }]} showEmpty={showEmpty} />
       {stay.note && (
         <p className="mt-1.5 text-[11.5px] leading-relaxed text-graphite">{stay.note}</p>
       )}

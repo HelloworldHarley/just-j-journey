@@ -2,11 +2,11 @@
  * 类别系统 · 两层分组 + 一层正交状态
  *
  *   第一层 族 (Kind)       → 决定颜色与筛选归属。五个：玩 / 吃 / 住 / 行 / 事务
- *   第二层 类型 (Category) → 决定图标与两字标签。18 个类型，挂在五族下
+ *   第二层 类型 (Category) → 决定图标与两字标签。19 个类型，挂在五族下
  *   正交层 状态 (Flag)     → 决定边框与角标，不占用颜色
  *
  * 为什么颜色只给到族而不给每个类型：
- * 十八个色相平级排在一屏里，谁都不突出，等于没有分类。
+ * 十九个色相平级排在一屏里，谁都不突出，等于没有分类。
  * 收到五个之后，扫一眼颜色就知道「今天几件玩的、几顿饭、多少在赶路」。
  * 细分靠图标与两字类型标签承载，信息一点没丢。
  *
@@ -52,6 +52,7 @@ export const CATEGORY_KEYS = [
   // 住
   'hotel',
   'homestay',
+  'home',
   // 行
   'flight',
   'rail',
@@ -80,6 +81,8 @@ export const CATEGORIES: Record<CategoryKey, { zh: string; kind: KindKey }> = {
 
   hotel: { zh: '酒店', kind: 'stay' },
   homestay: { zh: '民宿', kind: 'stay' },
+  /** 自己家、朋友家 —— 私人住宅：公开版当私密地点，永不送去查坐标 */
+  home: { zh: '住宅', kind: 'stay' },
 
   flight: { zh: '航班', kind: 'move' },
   rail: { zh: '火车', kind: 'move' },

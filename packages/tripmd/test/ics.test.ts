@@ -94,7 +94,7 @@ describe('toIcs 内容', () => {
     ))
     expect(a).toContain('待定 · 可砍')
     expect(a).toContain('时间未定（下午）')
-    expect(a).toContain('步行 1 小时 30 分')
+    expect(a).toContain('步行 1 小时 30 分钟')
   })
 
 

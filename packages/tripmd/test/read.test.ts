@@ -159,6 +159,13 @@ describe('枚举：全角、大小写、中文名都认，同一套口径', () =
     expect(trip!.days[0]!.legs[0]!.mode).toBe('walk')
   })
 
+  it('类别「家」：home、中文名「家」、别名 house / residence 都认', () => {
+    const md = doc(day1(...['home', '家', 'house', 'residence'].map((c, i) => event(`E${i}`, `time: "0${i + 1}:00"`, `category: ${c}`))))
+    const { trip, diagnostics } = parse(md)
+    expect(diagnostics).toEqual([])
+    expect(trip!.days[0]!.events.map((e) => e.category)).toEqual(['home', 'home', 'home', 'home'])
+  })
+
   it('约束 kind 认中文名与大小写（截止、入住、Arrive）', () => {
     const md = doc(['```trip-constraints', '- {kind: 截止, at: 2026-10-01 11:20, label: 甲}', '- {kind: 入住, at: 2026-10-01 15:00, label: 乙}',
       '- {kind: Arrive, at: 2026-10-01 09:00, label: 丙}', '```', ''].join('\n') + day1(event('A', 'time: "09:00"', 'category: sight')))

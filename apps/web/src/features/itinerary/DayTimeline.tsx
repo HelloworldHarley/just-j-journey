@@ -18,6 +18,7 @@ import {
   bookingState,
   isTimeRange,
   placeQuery,
+  stayAtHome,
   ticketOf,
   timeLabel,
   type ResolvedDetails,
@@ -244,7 +245,7 @@ function EventCard({
         ) : ticket === 'todo' && !PUBLIC_BUILD ? (
           <TransportTimeline transports={[EMPTY_TRANSPORT]} date={date} />
         ) : null}
-        {stay && <StayModule stay={stay} />}
+        {stay && <StayModule stay={stay} home={stayAtHome(stay, places)} />}
         {rental && <RentalModule rental={rental} places={places} eventCost={event.cost} />}
 
         {/* 折叠区：简要介绍 / 正文 / 注意条目 / 如果条目。
@@ -381,7 +382,7 @@ function LegConnector({ row, places }: { row: LegRow; places: Map<string, Place>
             className="tight-badge tnum whitespace-nowrap rounded-sm px-1.5 py-px text-[10.5px] font-medium"
             title={`${(row.gapMin ?? 0) < 0 ? `两个事件重叠 ${-(row.gapMin ?? 0)} 分钟` : `空档 ${row.gapMin} 分钟`}，这段路还要 ${leg.durationMin} 分钟`}
           >
-            差 {-(slackMin as number)} 分
+            差 {formatDurationZh(-(slackMin as number))}
           </span>
         )}
         {to && <MapLinkButton place={to} from={from ?? null} mode={leg.mode} label="导航" />}
@@ -421,7 +422,7 @@ function IdleConnector({
             className="tight-badge tnum whitespace-nowrap rounded-sm px-1.5 py-px text-[10.5px] font-medium"
             title="后一个事件早于前一个结束 —— 时段写重叠了"
           >
-            时间重叠 {overlapMin} 分
+            时间重叠 {formatDurationZh(overlapMin)}
           </span>
         ) : (
           labelled && (

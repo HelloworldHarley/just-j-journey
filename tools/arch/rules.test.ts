@@ -344,6 +344,19 @@ const LOCKS: Lock[] = [
     home: [],
   },
   {
+    // 只锁「类别」比较：'home' 也是交通卡片的家端（ConnectionEnd），那是另一回事
+    rule: '哪些地点是住宅（自己家、朋友家）只在 isHome 判',
+    pattern: /category\s*[!=]==\s*'home'|'home'\s*[!=]==\s*[\w.?]*category\b/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/resolve.ts'],
+  },
+  {
+    rule: '哪些地点私密（公开版模糊、抹字段）只在 isPrivatePlace 判',
+    pattern: /[!=]==\s*'homestay'|'homestay'\s*[!=]==/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/sanitize.ts'],
+  },
+  {
     rule: '包入口逐个列出对外的名字，不用 export *（入口上每个名字都有包外的读者）',
     pattern: /export\s*\*/,
     scope: ['packages'],
