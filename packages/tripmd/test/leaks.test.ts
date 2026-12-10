@@ -133,6 +133,15 @@ describe('findLeaks · 怎么比', () => {
     expect(findLeaks(publicWith({ note: '羽田机场 T3' }), [text('羽田机场', true)])).toMatchObject([{ fatal: false }])
   })
 
+  it('家：公开的是一位小数，正文里手抄的两位小数写法（已精确到街区）也认得出', () => {
+    const home = makeTrip({
+      places: [makePlace({ id: 'h', category: 'home', coord: [-117.12345, 33.67891] })],
+      days: [makeDay({ events: [makeEvent({ id: 'e', title: '出门', placeId: 'h' })] })],
+    })
+    const { secrets } = sanitize(home)
+    expect(findLeaks(publicWith({ appendix: '大概在 33.68, -117.12 附近' }), secrets).map((l) => l.value)).toContain('33.68, -117.12')
+  })
+
   it('民宿精确坐标：结构里的坐标按数值比（致命），正文里手抄的「纬度, 经度」按文字比（提醒）', () => {
     const exact: Secret = { kind: 'coord', coord: [139.12345, 35.65432], source: '来源' }
     expect(findLeaks(publicWith({ coord: [139.12345, 35.65432] }), [exact])).toMatchObject([{ where: '地点「p」 · coord', fatal: true }])

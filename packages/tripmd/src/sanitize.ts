@@ -24,7 +24,7 @@ import {
   type Variant,
 } from '@jjj/schema'
 import { isFuzzyTime } from './event.ts'
-import { adjacentLegs, detailIndex, isHome, legsOf, referencedPlaceIds, stayOfMorning } from './resolve.ts'
+import { adjacentLegs, anchorBase, detailIndex, isHome, legsOf, morningAnchor, nightAnchor, referencedPlaceIds, type DayAnchor } from './resolve.ts'
 import { timelineDates, type TimelineDates } from './transport-dates.ts'
 import { daysBetween, MIN_PER_DAY, parseClock } from './values.ts'
 
@@ -44,7 +44,7 @@ import { daysBetween, MIN_PER_DAY, parseClock } from './values.ts'
  * - **钱照发**（Harley 2026-10-20）：住宿、租车、行程中间的长途、当场散项都是照着走一遍的人也要花的真实成本；
  *   只有接驳长途（带 hide 的去程、返程）的 cost 与票价不发 —— 从哪出发、买的什么票，每个人都不一样
  * - 私密住宅（民宿 homestay、自己家或朋友家 home，`isPrivatePlace`）那条住宿的备注抹掉（入住说明、门锁密码最常写在那里）
- * - 私密住宅坐标模糊到约 1 公里，英文名 / 备注 / 链接 / 地图 id 全抹（en 常常就是门牌）；
+ * - 私密住宅坐标模糊（民宿约 1 公里、家城市级，`publicDecimals`），英文名 / 备注 / 链接 / 地图 id 全抹（en 常常就是门牌）；
  *   进出它的那几段路、住在那里的早上出门那段路去掉时长、距离与说明 —— 否则「步行 3 分钟到某咖啡馆」把模糊过的位置又算回来
  * - 没人引用的地点与长途不发：界面永远不画它们，留着只是多一份风险。地点按公开版自己的引用算
  * - **预订信息整个不进公开版**：booking 块与 needs-booking 标记是作者的订票进度，不是给读者的攻略
@@ -119,14 +119,24 @@ const secretMoney = secretOf('money')
 const secretCost = <C extends Ctx>(cost: Cost | undefined, ctx: C, key: string): undefined =>
   secretMoney(cost?.raw, ctx, key)
 
-/** 约 1 公里：两位小数。民宿的门口不该出现在公开地图上，但「大概在哪片」对读者有用 */
-export function blurCoord(c: [number, number]): [number, number] {
-  return [Math.round(c[0] * 100) / 100, Math.round(c[1] * 100) / 100]
+/** 坐标四舍五入到小数点后 `decimals` 位 */
+export function blurCoord(c: [number, number], decimals: number): [number, number] {
+  const f = 10 ** decimals
+  return [Math.round(c[0] * f) / f, Math.round(c[1] * f) / f]
 }
 
-/** 住宅（民宿 = 别人的家，住宅 = 自己家或朋友家）：位置模糊、能反查到门口的字段全抹。其他类别（酒店 / 景点 / 餐厅）是公开的商业地址 */
+/**
+ * 公开版里这个地点的坐标留几位小数；null = 公开的商业地址，原样。
+ * - 民宿（别人的家）两位，约 1 公里：门口不该上公开地图，但「大概在哪片」对读者有用；
+ * - 住宅（自己家或朋友家）一位，约 10 公里，城市级（Harley 2026-12-09）：家在哪片街区与读者无关。
+ */
+export function publicDecimals(p: Pick<Place, 'category'>): number | null {
+  return isHome(p) ? 1 : p.category === 'homestay' ? 2 : null
+}
+
+/** 私密住宅：位置模糊、能反查到门口的字段全抹。其他类别（酒店 / 景点 / 餐厅）是公开的商业地址 */
 export function isPrivatePlace(p: Pick<Place, 'category'>): boolean {
-  return p.category === 'homestay' || isHome(p)
+  return publicDecimals(p) !== null
 }
 
 // ── 长途 ────────────────────────────────────────────────────────
@@ -199,7 +209,7 @@ const JOURNEY: Policy<Journey, JourneyCtx> = {
 // ── 住宿 / 租车 / 地点 ─────────────────────────────────────────
 
 interface PrivacyCtx extends Ctx {
-  /** 民宿，或指向民宿的记录 */
+  /** 私密住宅（民宿 / 家，`isPrivatePlace`），或指向它的记录 */
   private: boolean
 }
 
@@ -237,6 +247,8 @@ const RENTAL: Policy<Rental, Ctx> = {
 
 interface PlaceCtx extends PrivacyCtx {
   name: string
+  /** `publicDecimals` */
+  decimals: number | null
 }
 
 const PLACE: Policy<Place, PlaceCtx> = {
@@ -244,11 +256,14 @@ const PLACE: Policy<Place, PlaceCtx> = {
   name: 'keep',
   nameEn: privateSecret, // en 常常就是门牌
   coord: (v, c) => {
-    if (!c.private || !v) return v
-    const blurred = blurCoord(v)
-    // 已经只有两位小数的坐标模糊前后相同（比如一份本来就是公开版的行程再过一遍），留着不算泄漏
-    if (blurred[0] !== v[0] || blurred[1] !== v[1]) c.secrets.push({ kind: 'coord', coord: v, source: `${c.where} · coord` })
-    return blurred
+    if (c.decimals === null || !v) return v
+    const out = blurCoord(v, c.decimals)
+    // 原值与两位小数写法都算敏感 —— 除非它就是公开出去的那个值（民宿的两位小数；一份本来就是公开版的行程再过一遍）
+    const key = (x: [number, number]) => `${x[0]},${x[1]}`
+    const forms = new Map([v, blurCoord(v, 2)].map((x) => [key(x), x]))
+    forms.delete(key(out))
+    for (const coord of forms.values()) c.secrets.push({ kind: 'coord', coord, source: `${c.where} · coord` })
+    return out
   },
   category: 'keep',
   gmapsPlaceId: privateSecret,
@@ -348,21 +363,28 @@ const DAY: Policy<Day, DayCtx> = {
         if (c.homeCards.has(e.id)) home.set(leg, e.placeId)
       }
     })
-    // 早上从民宿出门那段：起点是住宿记录指向的地点，住宿名与民宿名写得不一样时它不是民宿，要按住宿认
-    const morning = stayOfMorning(c.trip.stays, c.day.date)
-    const opening = morning !== null && c.privateStays.has(morning.what) ? legsOf(c.day).opening : undefined
+    // 开场 / 收尾那段的一端是当天的起止点：回落到家的、落在民宿的（按住宿记录认 —— 住宿名与民宿名写得不一样时
+    // 地点不是民宿）按私密路段处理；接着带 hide 长途卡的家那段整段不发（homeEdgeDropped）
+    const privateEnd = new Set<Leg>()
+    const dropped = new Set<Leg>()
+    for (const e of edgeLegs(c.trip, c.day)) {
+      if (homeEdgeDropped(e, c.connections)) dropped.add(e.leg)
+      if (e.anchor.stay === null || c.privateStays.has(e.anchor.stay.what)) privateEnd.add(e.leg)
+    }
     const isPrivate = (id: string | null): boolean => id !== null && c.privatePlaces.has(id)
-    return legs.map((l, i) =>
-      LegSchema.parse(
-        apply(l, LEG, {
-          ...c,
-          where: `${c.where} · 第 ${i + 1} 段路`,
-          quiet: quiet.has(l),
-          private: isPrivate(l.from) || isPrivate(l.to) || l === opening || home.has(l),
-          home: home.get(l) ?? null,
-        }),
-      ),
-    )
+    return legs
+      .filter((l) => !dropped.has(l))
+      .map((l, i) =>
+        LegSchema.parse(
+          apply(l, LEG, {
+            ...c,
+            where: `${c.where} · 第 ${i + 1} 段路`,
+            quiet: quiet.has(l),
+            private: isPrivate(l.from) || isPrivate(l.to) || privateEnd.has(l) || home.has(l),
+            home: home.get(l) ?? null,
+          }),
+        ),
+      )
   },
 }
 
@@ -389,6 +411,7 @@ const TRIP: Policy<Trip, TripCtx> = {
   travelers: 'keep',
   currency: 'keep',
   visibility: 'keep',
+  home: 'keep', // 只是地点 id：那个地点照 places 的规则模糊；没人引用时由 sanitize() 末尾一并去掉
   // 整块不发；label / note 是自由文本，常与地点同名（「派克市场」），所以只按「提醒」级进黑名单
   constraints: (cs, c) => {
     for (const k of cs) {
@@ -410,7 +433,7 @@ const TRIP: Policy<Trip, TripCtx> = {
   stays: (ss, c) => ss.map((s) => StaySchema.parse(apply(s, STAY, { ...c, where: `住宿「${s.what}」`, private: c.privateStays.has(s.what) }))),
   rentals: (rs, c) => rs.map((r) => RentalSchema.parse(apply(r, RENTAL, { ...c, where: `租车「${r.what}」` }))),
   // 每个地点都先过表（没人引用的民宿，门牌照样进黑名单）；哪些发出去，等整份抹完按公开版的引用定（sanitize）
-  places: (ps, c) => ps.map((p) => PlaceSchema.parse(apply(p, PLACE, { ...c, where: `地点「${p.name}」`, private: isPrivatePlace(p), name: p.name }))),
+  places: (ps, c) => ps.map((p) => PlaceSchema.parse(apply(p, PLACE, { ...c, where: `地点「${p.name}」`, private: isPrivatePlace(p), decimals: publicDecimals(p), name: p.name }))),
   days: (days, c) => days.map((d) => DaySchema.parse(apply(d, DAY, { ...c, where: `Day ${d.index}`, day: d }))),
   reference: subs(REFERENCE),
 }
@@ -425,17 +448,47 @@ export function sanitize(trip: Trip): Sanitized {
       trip,
       privatePlaces,
       privateStays: privateStaysOf(trip, privatePlaces),
-      connections: new Set(trip.journeys.filter(isConnection).map((j) => j.what)),
+      connections: connectionNames(trip),
       homeCards: new Set(connectionCards(trip).flatMap((c) => (c.end === 'home' ? [c.event.id] : []))),
     }),
   )
   // 没人引用的地点不发 —— 按公开版自己的引用算：家门口的接驳卡不再指向那个机场，只被它们引用的地点也就不发了
   const shown = referencedPlaceIds(out)
-  return { trip: { ...out, places: out.places.filter((p) => shown.has(p.id)) }, secrets }
+  // 行程的家同理：出门 / 回家那两段都没发（接的是带 hide 的长途），家就不该再以 home: 的名义出现
+  const home = out.home !== null && shown.has(out.home) ? out.home : null
+  return { trip: { ...out, home, places: out.places.filter((p) => shown.has(p.id)) }, secrets }
 }
 
 /** 带 hide 的长途：作者自己的去程、返程 */
 const isConnection = (j: Journey): boolean => j.transports.some((t) => t.hide.length > 0)
+/** 带 hide 的长途名：引用它们的事件卡是作者自己的接驳 */
+const connectionNames = (trip: Trip): Set<string> => new Set(trip.journeys.filter(isConnection).map((j) => j.what))
+
+/** 一天的开场 / 收尾那段，连同它的起止点（住处或家）与另一头接着的事件卡 */
+interface EdgeLeg {
+  at: 'opening' | 'closing'
+  leg: Leg
+  anchor: DayAnchor
+  card: TripEvent | undefined
+}
+
+function edgeLegs(trip: Trip, day: Day): EdgeLeg[] {
+  const base = anchorBase(trip)
+  const { opening, closing } = legsOf(day)
+  const morning = morningAnchor(base, day.date)
+  const night = nightAnchor(base, day.date)
+  const out: EdgeLeg[] = []
+  if (opening && morning) out.push({ at: 'opening', leg: opening, anchor: morning, card: day.events[0] })
+  if (closing && night) out.push({ at: 'closing', leg: closing, anchor: night, card: day.events.at(-1) })
+  return out
+}
+
+/**
+ * 回落到家、另一头接着带 hide 的长途卡 —— 作者不想让人知道从哪儿来、回哪儿去，城市级的家点也会把出发城市露出来：
+ * 这段在公开版整段不发（Harley 2026-12-09）
+ */
+const homeEdgeDropped = (e: EdgeLeg, connections: ReadonlySet<string>): boolean =>
+  e.anchor.stay === null && e.card?.detailRef !== undefined && connections.has(e.card.detailRef)
 
 /**
  * 民宿那几条住宿（名字）：记录指向民宿，或者入住卡就在民宿（住宿名与地点名写得不一样时 ——「Alice 的公寓」住在「Alice 家」）。
@@ -523,6 +576,7 @@ export function connectionCards(trip: Trip): ConnectionCard[] {
  * - 家门口那头的接驳卡（connectionCards）：地点、费用、前后两段路的时长距离都没发，说一句；
  *   已经没东西可抹的（公开副本再过一遍）不说
  * - 分不清在哪一端的接驳卡挂着地点：照常公开，地图上可能钉出家门口的机场
+ * - 从家出门 / 回家那段接着带 hide 的长途卡（homeEdgeDropped）：整段没发，说一句
  * 已知缺口：旅伴第二天才到的那班不在首末日，不会被提醒。
  */
 export function hideReminders(trip: Trip): string[] {
@@ -537,6 +591,14 @@ export function hideReminders(trip: Trip): string[] {
       const when = date === trip.dates.start ? '首日' : '末日'
       out.push(`长途「${j.what}」第 ${i + 1} 条交通${who}在${when}，两端都会公开 —— 家门口那端写 hide: from 或 hide: to`)
     })
+  }
+  const connections = connectionNames(trip)
+  for (const day of trip.days) {
+    for (const e of edgeLegs(trip, day)) {
+      if (!homeEdgeDropped(e, connections)) continue
+      const way = e.at === 'opening' ? `从「${e.anchor.name}」出门` : `回「${e.anchor.name}」`
+      out.push(`Day ${day.index} ${way}那段接着带 hide 的长途卡「${e.card!.title}」：整段不发`)
+    }
   }
   for (const { day, event: e, journey: j, end } of connectionCards(trip)) {
     if (end === 'home' && (e.placeId !== null || e.cost)) {

@@ -1,5 +1,5 @@
 import type { Place } from '@jjj/schema'
-import { placeQuery } from '@jjj/tripmd'
+import { isPrivatePlace, placeQuery } from '@jjj/tripmd'
 
 /**
  * 查坐标（`pnpm enrich --geocode`）里不碰网络的那一半：试哪些查询词、查到的结果有什么可疑。
@@ -86,4 +86,18 @@ export function judgeHit(input: {
   if (addresstype && COARSE.has(addresstype)) doubts.push(`只匹配到 ${addresstype} 中心`)
   if (inBox === false) doubts.push('落在行程范围之外')
   return doubts.length ? `⚠ ${doubts.join('；')}` : ''
+}
+
+/**
+ * 行程已有坐标的包络框，四周放宽 0.5° 后当 Nominatim 的软偏置窗口。
+ * 只用非私密地点（`isPrivatePlace`）的坐标 —— 家或民宿恰好在最外侧时，框的边减 0.5 就是它的精确位置，
+ * 等于把私人住址发给了外部服务。只剩私密地点时不给框。
+ */
+export function viewboxOf(places: readonly Pick<Place, 'coord' | 'category'>[]): [number, number, number, number] | null {
+  const pts = places.filter((p) => !isPrivatePlace(p)).flatMap((p) => (p.coord ? [p.coord] : []))
+  if (pts.length === 0) return null
+  const lngs = pts.map((c) => c[0])
+  const lats = pts.map((c) => c[1])
+  const pad = 0.5
+  return [Math.min(...lngs) - pad, Math.min(...lats) - pad, Math.max(...lngs) + pad, Math.max(...lats) + pad]
 }

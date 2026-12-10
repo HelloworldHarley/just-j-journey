@@ -7,7 +7,9 @@ const path = (dayIndex: number): DayPath => ({
   date: `2026-10-0${dayIndex}`,
   color: '#000000',
   stops: [],
-  segments: [{ coords: [[0, 0], [1, 1]], real: true }],
+  segments: [{ coords: [[0, 0], [1, 1]], real: true, flight: false }],
+  loop: false,
+  home: null,
 })
 
 /**

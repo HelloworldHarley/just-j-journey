@@ -10,7 +10,7 @@ import {
 } from '../src/event.ts'
 import { parse } from '../src/parse.ts'
 import { summarize } from '../src/summary.ts'
-import { categoryOfMode, journeyMode, nightsOf, opensAtStay, resolveDetails, ticketOf } from '../src/resolve.ts'
+import { categoryOfMode, journeyMode, nightsOf, resolveDetails, ticketOf } from '../src/resolve.ts'
 import {
   MIN_PER_DAY,
   compareMoment,
@@ -168,14 +168,6 @@ describe('前置记录', () => {
     const t = trip(stays + rentals + day1(event('入住', 'time: "16:00"', 'category: hotel', 'detail: 旅馆'), event('取车', 'time: "09:00"', 'category: drive', 'detail: 车')))
     expect(nightsOf(t.stays[0]!)).toBe(1)
     expect(nightsOf(t.rentals[0]!)).toBe(1)
-  })
-
-  it('当天第一站就在住处 —— 解析器与提醒同一个判断', () => {
-    const t = trip(stays + day1(event('入住', 'time: "16:00"', 'category: hotel', 'detail: 旅馆')))
-    const stay = { ...t.stays[0]!, placeId: 'p-x' }
-    expect(opensAtStay(stay, makeEvent({ id: 'e', placeId: 'p-x' }))).toBe(true)
-    expect(opensAtStay(stay, makeEvent({ id: 'e', placeId: 'p-y' }))).toBe(false)
-    expect(opensAtStay({ ...stay, placeId: null }, makeEvent({ id: 'e', placeId: null }))).toBe(false)
   })
 
   it('长途的主方式取第一段，没有交通记录按航班；方式归哪个类目', () => {

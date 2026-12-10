@@ -2,7 +2,44 @@ import type { CategoryKey, Day, Journey, Leg, Place, Rental, Stay, Transport, Tr
 import { daysBetween } from './values.ts'
 
 /**
- * 这一天你在哪儿醒来 —— 覆盖当天清晨的那条住宿区间。
+ * 一天的起止点：早上从哪儿出门（`from_stay` 的起点）、晚上回哪儿（`to_stay` 的终点）。
+ * 住宿区间，或住宿之外回落到 frontmatter 的 `home:`。
+ */
+export interface DayAnchor {
+  placeId: string | null
+  /** 诊断与列表里怎么称呼：住宿名，或家的地点名 */
+  name: string
+  /** 回落到家时为 null */
+  stay: Stay | null
+  /**
+   * 没写这段路要不要提醒。住处、整趟没有住宿时的家、行程第一天早上与最后一天晚上的家要；
+   * 其余认到家的早晚可写可不写 —— 去程 / 回程红眼那一夜人在天上，光看日期推不出来，提醒了作者也消不掉
+   */
+  expected: boolean
+}
+
+/** 认起止点要的素材：住宿区间 + 行程的家（地点 id 与名字）+ 行程首尾日期 */
+export interface AnchorBase {
+  stays: readonly Stay[]
+  home: { id: string; name: string } | null
+  dates: { start: string; end: string }
+}
+
+export function anchorBase(trip: Pick<Trip, 'stays' | 'home' | 'places' | 'dates'>): AnchorBase {
+  const home = trip.home === null ? undefined : trip.places.find((p) => p.id === trip.home)
+  return { stays: trip.stays, home: home ? { id: home.id, name: home.name } : null, dates: trip.dates }
+}
+
+const stayAnchor = (s: Stay): DayAnchor => ({ placeId: s.placeId, name: s.what, stay: s, expected: true })
+
+/** 住宿之外认家：第一段住宿之前（`before`）或最后一段之后（`after`）；两段住宿之间的空档不认 */
+function homeAnchor(base: AnchorBase, before: boolean, after: boolean, edge: boolean): DayAnchor | null {
+  if (!base.home || !(before || after)) return null
+  return { placeId: base.home.id, name: base.home.name, stay: null, expected: edge || base.stays.length === 0 }
+}
+
+/**
+ * 这一天在哪儿醒来。
  *
  * 判据只比**日期**不比时刻：`from.date < date ≤ to.date`。
  * 时刻在这里一点用没有 —— 「几点入住」说的是当天傍晚的事，
@@ -13,18 +50,35 @@ import { daysBetween } from './values.ts'
  *   落地日不该凭空长出「从酒店出发」，例外不用作者手工标；
  * - **退房当天算**（`≤ to.date`）—— 早上人确实还在房里，这一天照样从住处出发。
  *
- * 「开场通勤」与将来的住宿相关派生共用这一份，口径不会漂。
+ * 没有住宿覆盖时，第一段入住当天及之前、最后一段退房之后（或整趟没有住宿）→ 从家出门。
+ * 行程中间两段住宿之间的空档（红眼航班那一夜）不回落到家：那天早上人在路上。
  */
-export function stayOfMorning(stays: readonly Stay[], date: string): Stay | null {
-  return stays.find((s) => s.from.date < date && date <= s.to.date) ?? null
+export function morningAnchor(base: AnchorBase, date: string): DayAnchor | null {
+  const stay = base.stays.find((s) => s.from.date < date && date <= s.to.date)
+  if (stay) return stayAnchor(stay)
+  const before = base.stays.every((s) => date <= s.from.date)
+  const after = base.stays.every((s) => s.to.date < date)
+  return homeAnchor(base, before, after, date === base.dates.start)
 }
 
 /**
- * 当天第一站就是昨晚的住处 —— 那就不需要开场通勤。解析器（写了 from_stay 是错）与提醒（没写 from_stay 要报）
- * 用同一个判断。按地点 id 比：两个不同地点恰好坐标重合，在行程里仍是两处，照样要交代怎么过去
+ * 这一天晚上回哪儿：`from.date ≤ date < to.date` —— 入住当天算、退房当天不算，与早上的边界正好互补。
+ * 没有住宿覆盖时，第一段入住之前、最后一段退房当天及之后（或整趟没有住宿）→ 回家。空档夜同样不回落
  */
-export function opensAtStay(stay: Pick<Stay, 'placeId'>, first: Pick<TripEvent, 'placeId'>): boolean {
-  return stay.placeId !== null && stay.placeId === first.placeId
+export function nightAnchor(base: AnchorBase, date: string): DayAnchor | null {
+  const stay = base.stays.find((s) => s.from.date <= date && date < s.to.date)
+  if (stay) return stayAnchor(stay)
+  const before = base.stays.every((s) => date < s.from.date)
+  const after = base.stays.every((s) => s.to.date <= date)
+  return homeAnchor(base, before, after, date === base.dates.end)
+}
+
+/**
+ * 这个事件就在起止点上 —— 那就不需要开场 / 收尾那段路。解析器（写了是错）与提醒（没写要报）用同一个判断。
+ * 按地点 id 比：两个不同地点恰好坐标重合，在行程里仍是两处，照样要交代怎么过去
+ */
+export function atAnchor(anchor: Pick<DayAnchor, 'placeId'>, ev: Pick<TripEvent, 'placeId'>): boolean {
+  return anchor.placeId !== null && anchor.placeId === ev.placeId
 }
 
 /** 住几晚、租几天：按日历日数，同一天进出也算 1 —— 卡片上「共 N 晚」「共 N 天」 */
@@ -33,39 +87,51 @@ export function nightsOf(r: Pick<Stay | Rental, 'from' | 'to'>): number {
 }
 
 /**
- * 一天里的路：开场通勤（昨晚住处 → 第一站，`from_stay`）与每个事件出发的那段（`to_next`）。
+ * 一天里的路：开场通勤（早上的住处 → 第一站，`from_stay`）、每个事件出发的那段（`to_next`）、
+ * 收尾通勤（最后一站 → 当晚的住处，`to_stay`）。
  *
- * 路按 `afterEventId` 挂在出发的事件上，开场段的 afterEventId 是 null。全仓按事件找路只走这里 ——
+ * 路按 `afterEventId` 挂在出发的事件上，开场段的 afterEventId 是 null，收尾段挂在最后一个事件上
+ * （解析器保证最后一个事件的 to_next 不成路，所以挂在那儿的只可能是收尾段）。全仓按事件找路只走这里 ——
  * 曾经序列化、日历导出、余量检查、公开版、列表、地图各写一遍「先滤掉 null 再建表」，漏滤一处就把开场段挂错。
  */
 export interface DayLegs {
   /** 开场通勤；这天不从住处出发时没有 */
   opening: Leg | undefined
-  /** eventId → 从这个事件出发的那段路 */
+  /** 收尾通勤；挂在最后一个事件上，不进 after */
+  closing: Leg | undefined
+  /** eventId → 从这个事件出发、到下一个事件的那段路（不含收尾段） */
   after: ReadonlyMap<string, Leg>
 }
 
-export function legsOf(day: { readonly legs: readonly Leg[] }): DayLegs {
+export function legsOf(day: { readonly events: readonly { id: string }[]; readonly legs: readonly Leg[] }): DayLegs {
+  const lastId = day.events.at(-1)?.id
   let opening: Leg | undefined
+  let closing: Leg | undefined
   const after = new Map<string, Leg>()
   for (const leg of day.legs) {
     if (leg.afterEventId === null) opening ??= leg
+    else if (leg.afterEventId === lastId) closing ??= leg
     else after.set(leg.afterEventId, leg)
   }
-  return { opening, after }
+  return { opening, closing, after }
 }
 
-/** 第 i 个事件的进出两段路：进来的是前一个事件的 to_next（当天第一个事件则是开场通勤），出去的是它自己的 to_next */
+/**
+ * 第 i 个事件的进出两段路：进来的是前一个事件的 to_next（第一个事件则是开场通勤），
+ * 出去的是它自己的 to_next（最后一个事件则是收尾通勤）。
+ * i 等于事件数（插到末尾的位置）时，进来的是收尾通勤 —— 末卡一换，它就不再是那天的收尾
+ */
 export function adjacentLegs(
   day: { readonly events: readonly { id: string }[]; readonly legs: readonly Leg[] },
   i: number,
 ): { incoming: Leg | undefined; outgoing: Leg | undefined } {
-  const { opening, after } = legsOf(day)
+  const { opening, closing, after } = legsOf(day)
+  const last = day.events.length - 1
   const prev = day.events[i - 1]
   const self = day.events[i]
   return {
-    incoming: i === 0 ? opening : prev && after.get(prev.id),
-    outgoing: self && after.get(self.id),
+    incoming: i === 0 ? opening : i > last ? closing : prev && after.get(prev.id),
+    outgoing: i === last ? closing : self && after.get(self.id),
   }
 }
 

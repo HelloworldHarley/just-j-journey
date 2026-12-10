@@ -144,8 +144,9 @@ function needles(secrets: readonly Secret[]): Needle[] {
 }
 
 /**
- * 民宿坐标在文字里的写法：纬度在前（作者的写法）或经度在前（GeoJSON 顺序，抄反了）；
- * 原精度，或四位小数（约 10 米 —— 四舍五入与截断各一份）。两位小数是公开版模糊后的值，不在其中
+ * 私密住宅坐标在文字里的写法：纬度在前（作者的写法）或经度在前（GeoJSON 顺序，抄反了）；
+ * 原精度，或四位小数（约 10 米 —— 四舍五入与截断各一份）。哪些精度算敏感（家的两位小数算、民宿的不算）
+ * 由 sanitize 决定进黑名单的坐标，这里只管换写法
  */
 function coordForms([lng, lat]: [number, number]): string[] {
   const [lngR, lngT] = decimals(lng, 4)

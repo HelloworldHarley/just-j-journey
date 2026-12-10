@@ -6,7 +6,7 @@ import { parse } from '../src/parse.ts'
 import { adjacentLegs, legsOf } from '../src/resolve.ts'
 import { serialize } from '../src/serialize.ts'
 import { placeQuery } from '../src/values.ts'
-import { blurCoord, sanitize, type Policy } from '../src/sanitize.ts'
+import { blurCoord, hideReminders, sanitize, type Policy } from '../src/sanitize.ts'
 import { edit } from './support/index.ts'
 
 /**
@@ -210,15 +210,24 @@ describe('sanitize · 住宿 / 租车 / 地点', () => {
       const before = load(asHome(md))
       const { trip: after, secrets } = sanitize(before)
       const home = after.places.find((p) => p.category === 'home')!
-      expect(home.coord).toEqual([139.12, 35.65])
+      expect(home.coord).toEqual([139.1, 35.7]) // 城市级：一位小数（民宿是两位）
       expect(absent(home, ['nameEn', 'note', 'url', 'gmapsPlaceId'])).toEqual([])
       expect(secrets).toContainEqual(expect.objectContaining({ kind: 'coord', coord: [139.12345, 35.65432] }))
+      // 两位小数（约 1 公里）对民宿是公开值，对家已经太准 —— 也进黑名单
+      expect(secrets).toContainEqual(expect.objectContaining({ kind: 'coord', coord: [139.12, 35.65] }))
       expect(secretValues(before)).toEqual(expect.arrayContaining(['777 Made Up Road', '门牌在邮箱后面', '自助入住']))
       expect('note' in after.stays[0]!).toBe(false)
       const homeId = before.places.find((p) => p.category === 'home')!.id
       const legs = after.days.flatMap((d) => d.legs).filter((l) => l.from === homeId || l.to === homeId)
       expect(legs.length).toBeGreaterThanOrEqual(2)
       for (const l of legs) expect(l, l.id).toMatchObject({ durationMin: null, distanceKm: null })
+    })
+
+    it('已经是公开版的行程再过一遍：一位小数的家坐标不进黑名单、原样留着', () => {
+      const once = sanitize(load(asHome(md))).trip
+      const twice = sanitize(once)
+      expect(twice.secrets.filter((s) => s.kind === 'coord')).toEqual([])
+      expect(twice.trip.places).toEqual(once.places)
     })
 
     it('住宿名与地点名写得不一样、入住卡在家里：这条住宿照样抹备注', () => {
@@ -238,9 +247,10 @@ describe('sanitize · 住宿 / 租车 / 地点', () => {
     expect(sanitize(t).trip.places.some((p) => p.name === '朋友家')).toBe(false)
   })
 
-  it('blurCoord：四舍五入，负数也对', () => {
-    expect(blurCoord([139.12345, 35.65432])).toEqual([139.12, 35.65])
-    expect(blurCoord([-70.12345, 12.34567])).toEqual([-70.12, 12.35])
+  it('blurCoord：按位数四舍五入，负数也对', () => {
+    expect(blurCoord([139.12345, 35.65432], 2)).toEqual([139.12, 35.65])
+    expect(blurCoord([-70.12345, 12.34567], 2)).toEqual([-70.12, 12.35])
+    expect(blurCoord([-117.12345, 33.67891], 1)).toEqual([-117.1, 33.7])
   })
 
   it('策略表每个字段都要有规则：少一个，typecheck 不过（这条测试由 tsc 执行）', () => {
@@ -349,5 +359,175 @@ describe('sanitize · 合法性与正文', () => {
     const fromConstraints = secrets.filter((s) => s.source.startsWith('硬约束'))
     expect(fromConstraints.length).toBeGreaterThan(0)
     expect(fromConstraints.every((s) => s.kind !== 'coord' && s.loose)).toBe(true)
+  })
+})
+
+describe('sanitize · 开场 / 收尾通勤（从家出发、回家）', () => {
+  /**
+   * 合成的远途：Day 1 从家飞去（落地卡挂去程），晚上走回酒店；Day 2 住酒店；
+   * Day 3 从酒店开去机场（起飞卡挂返程），飞回家。`hide` 可关掉，酒店可换成民宿
+   */
+  const far = (o: { hide?: boolean | 'out'; lodging?: 'hotel' | 'homestay' } = {}): Trip =>
+    load(`---
+id: t
+title: T
+destination: X
+timezone: UTC
+start: 2026-11-20
+end: 2026-11-22
+visibility: public
+home: 家
+---
+
+## 长途
+
+\`\`\`trip-transports
+- what: 去程
+  transport: {mode: flight, from: AAA, to: BBB, ${o.hide === false ? '' : 'hide: from, '}dep_time: "06:00", arr_time: "11:00"}
+- what: 返程
+  transport: {mode: flight, from: BBB, to: AAA, ${o.hide === false || o.hide === 'out' ? '' : 'hide: to, '}dep_time: "15:00", arr_time: "19:00"}
+\`\`\`
+
+## 住宿
+
+\`\`\`trip-stays
+- what: 海湾酒店
+  from: "2026-11-20 15:00"
+  to: "2026-11-22 10:00"
+\`\`\`
+
+## 地点表
+
+\`\`\`trip-places
+- name: 家
+  coord: 10.12345, 20.56789
+  category: home
+- name: 海湾酒店
+  coord: 11.11111, 21.11111
+  category: ${o.lodging ?? 'hotel'}
+- name: 示例机场
+  coord: 11.2, 21.3
+  category: transit
+- name: 旧码头市场
+  coord: 11.1222, 21.1222
+  category: food
+\`\`\`
+
+## Day 1 · 2026-11-20
+
+\`\`\`trip-day
+from_stay: {mode: flight, minutes: 300, label: 开车去机场，早班机}
+to_stay: {mode: walk, minutes: 10, km: 0.8, note: 沿海边走回去}
+\`\`\`
+
+### 抵达示例机场
+
+\`\`\`trip-event
+time: "11:00"
+category: flight
+place: 示例机场
+detail: 去程
+to_next: {mode: drive, minutes: 40}
+\`\`\`
+
+### 入住
+
+\`\`\`trip-event
+time: "15:00"
+category: hotel
+place: 海湾酒店
+detail: 海湾酒店
+to_next: {mode: walk, minutes: 10}
+\`\`\`
+
+### 晚饭
+
+\`\`\`trip-event
+time: "18:00"
+category: food
+place: 旧码头市场
+\`\`\`
+
+## Day 2 · 2026-11-21
+
+\`\`\`trip-day
+from_stay: {mode: walk, minutes: 10}
+to_stay: {mode: walk, minutes: 10}
+\`\`\`
+
+### 逛市场
+
+\`\`\`trip-event
+time: "09:00"
+category: food
+place: 旧码头市场
+\`\`\`
+
+## Day 3 · 2026-11-22
+
+\`\`\`trip-day
+from_stay: {mode: drive, minutes: 30, label: 退房后开去机场}
+to_stay: {mode: flight, minutes: 240, label: 落地开回家}
+\`\`\`
+
+### 起飞
+
+\`\`\`trip-event
+time: "15:00"
+category: flight
+place: 示例机场
+detail: 返程
+\`\`\`
+`)
+  const idOf = (t: Trip, name: string) => t.places.find((p) => p.name === name)!.id
+
+  it('收尾段回到民宿：时长、公里、说明、几何全去', () => {
+    const out = sanitize(far({ lodging: 'homestay' })).trip
+    expect(legsOf(out.days[0]!).closing).toMatchObject({ mode: 'walk', durationMin: null, distanceKm: null, geometry: null })
+    expect(absent(legsOf(out.days[0]!).closing!, ['label', 'note'])).toEqual([])
+  })
+
+  it('从家出发接带 hide 的落地卡（去程藏了出发端）：这段整段不发，家不出现在公开版', () => {
+    const before = far()
+    const out = sanitize(before).trip
+    expect(legsOf(out.days[0]!).opening).toBeUndefined()
+    expect(out.places.some((p) => p.category === 'home')).toBe(false)
+    expect(out.home).toBeNull()
+    expect(serialize(out)).not.toContain('home:')
+  })
+
+  it('起飞卡（返程藏了到达端）之后回家：同样整段不发', () => {
+    expect(legsOf(sanitize(far()).trip.days[2]!).closing).toBeUndefined()
+  })
+
+  it('从酒店出发接带 hide 的起飞卡：照常发，只去说明（不是家）', () => {
+    const t = far()
+    const opening = legsOf(sanitize(t).trip.days[2]!).opening
+    expect(opening).toMatchObject({ from: idOf(t, '海湾酒店'), mode: 'drive', durationMin: 30 })
+    expect(absent(opening!, ['label', 'note'])).toEqual([])
+  })
+
+  it('整段不发的家那两段，构建时说一句（不静默消失）', () => {
+    const r = hideReminders(far())
+    expect(r).toContain('Day 1 从「家」出门那段接着带 hide 的长途卡「抵达示例机场」：整段不发')
+    expect(r).toContain('Day 3 回「家」那段接着带 hide 的长途卡「起飞」：整段不发')
+    expect(hideReminders(far({ hide: false })).filter((x) => x.includes('整段不发'))).toEqual([])
+  })
+
+  it('只藏了去程：回家那段照发，家照样上公开地图（城市级）—— 提醒不能说「家不上公开地图」', () => {
+    const t = far({ hide: 'out' })
+    expect(sanitize(t).trip.home).toBe(idOf(t, '家'))
+    const r = hideReminders(t)
+    expect(r).toContain('Day 1 从「家」出门那段接着带 hide 的长途卡「抵达示例机场」：整段不发')
+    expect(r.filter((x) => x.includes('家不上公开地图'))).toEqual([])
+  })
+
+  it('没有 hide 的行程：家那段照发（按私密路段处理），家坐标一位小数，home 保留', () => {
+    const t = far({ hide: false })
+    const out = sanitize(t).trip
+    expect(legsOf(out.days[0]!).opening).toMatchObject({ from: idOf(t, '家'), mode: 'flight', durationMin: null })
+    expect(legsOf(out.days[2]!).closing).toMatchObject({ to: idOf(t, '家'), mode: 'flight', durationMin: null })
+    expect(out.places.find((p) => p.category === 'home')?.coord).toEqual([20.6, 10.1])
+    expect(out.home).toBe(idOf(t, '家'))
   })
 })

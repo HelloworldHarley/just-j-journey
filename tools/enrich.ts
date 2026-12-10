@@ -33,7 +33,7 @@ import {
 } from '@jjj/tripmd'
 import { TOOL_ROOT, dataDir, isDefaultDataDir, planFile, readGeometry, readTrip, writeDataFile } from '@jjj/datadir'
 import { bold, die, dim, green, parseArgs, red, sleep, yellow } from './lib/cli.ts'
-import { geocodeQueries, judgeHit } from './lib/geocode.ts'
+import { geocodeQueries, judgeHit, viewboxOf } from './lib/geocode.ts'
 
 const DATA = dataDir()
 if (!isDefaultDataDir(DATA)) console.log(dim(`数据目录 ${DATA}`))
@@ -154,7 +154,8 @@ async function routes(trip: Trip): Promise<void> {
 async function orsRoute(apiKey: string, want: Want): Promise<string | null> {
   const profile = ROUTE_PROFILE[want.mode]!
   try {
-    const res = await fetch(`https://api.openrouteservice.org/v2/directions/${profile}`, {
+    // 旧地址 api.openrouteservice.org 2026-11-24 起停用（410）；同一个 key 在新地址照用
+    const res = await fetch(`https://api.heigit.org/openrouteservice/v2/directions/${profile}`, {
       method: 'POST',
       headers: { Authorization: apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ coordinates: [want.from, want.to] }),
@@ -210,7 +211,7 @@ async function geocode(trip: Trip): Promise<void> {
 
   // 用行程已有坐标框出的范围做软偏置 —— 同名地点满世界都是，
   // 「Capitol Hill」在华盛顿特区也有一个。不做硬裁剪：范围外的照样返回，只是标出来。
-  const box = viewbox(trip)
+  const box = viewboxOf(trip.places)
   console.log(dim(`${missing.length} 个地点缺坐标，向 Nominatim 逐个查（每次间隔 1.2s）…\n`))
 
   const hits: Hit[] = []
@@ -275,16 +276,6 @@ function applyReviewed(): void {
   if (ok.length === 0) die('没有可写入的结果')
   writeCoords(ok)
   rmSync(REVIEW_FILE)
-}
-
-/** 行程已有坐标的包络框，四周放宽 0.5° 后当 Nominatim 的软偏置窗口 */
-function viewbox(trip: Trip): [number, number, number, number] | null {
-  const pts = trip.places.map((p) => p.coord).filter((c): c is [number, number] => c !== null)
-  if (pts.length === 0) return null
-  const lngs = pts.map((c) => c[0])
-  const lats = pts.map((c) => c[1])
-  const pad = 0.5
-  return [Math.min(...lngs) - pad, Math.min(...lats) - pad, Math.max(...lngs) + pad, Math.max(...lats) + pad]
 }
 
 interface NominatimHit {

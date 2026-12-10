@@ -25,11 +25,14 @@ export interface LegRow {
   kind: 'leg'
   key: string
   leg: Leg
-  /** 当天的开场通勤（昨晚住处 → 第一站）：前面没有卡片，通勤条要说出起点 */
-  opening: boolean
+  /**
+   * 当天的开场通勤（早上的住处 → 第一站）或收尾通勤（最后一站 → 当晚住处）：
+   * 前面 / 后面没有卡片，通勤条要说出起点 / 终点。其余为 null
+   */
+  edge: 'opening' | 'closing' | null
   /** 空档减去路上耗时。负数 = 时间冲突 */
   slackMin: number | null
-  /** 后一个开始减前一个结束，不钳：负数 = 两个事件重叠。模糊时段或开场段为 null */
+  /** 后一个开始减前一个结束，不钳：负数 = 两个事件重叠。模糊时段或开场 / 收尾段为 null */
   gapMin: number | null
 }
 
@@ -46,17 +49,17 @@ export interface IdleRow {
 export type TimelineRow = EventRow | LegRow | IdleRow
 
 export function buildTimeline(day: Day): TimelineRow[] {
-  const { opening, after } = legsOf(day)
+  const { opening, closing, after } = legsOf(day)
   const rows: TimelineRow[] = []
   const events = day.events
 
   /*
-    开场那一段（住处 → 第一站）排在首卡之前。它**不长成事件卡** ——
-    「从酒店出门」不是一项安排，是两项安排之间的路；给它一张卡，
-    每一天就都会以一张什么都没说的卡开头。
-    余量留空：前面没有事件的结束时刻可减，编一个只会误报冲突。
+    开场那一段（住处 → 第一站）排在首卡之前，收尾那一段（最后一站 → 住处）排在末卡之后。
+    它们**不长成事件卡** —— 「从酒店出门」「回家」不是一项安排，是安排之外的路；给它一张卡，
+    每一天就都会以一张什么都没说的卡开头和结尾（Harley 2026-12-09：不要喧宾夺主）。
+    余量留空：另一头没有事件的时刻可减，编一个只会误报冲突。
   */
-  if (opening) rows.push({ kind: 'leg', key: opening.id, leg: opening, opening: true, slackMin: null, gapMin: null })
+  if (opening) rows.push({ kind: 'leg', key: opening.id, leg: opening, edge: 'opening', slackMin: null, gapMin: null })
 
   events.forEach((ev, i) => {
     const prev = i > 0 ? events[i - 1] : undefined
@@ -68,7 +71,7 @@ export function buildTimeline(day: Day): TimelineRow[] {
       const gap = eventGap(prev, ev, leg?.durationMin)
 
       if (leg) {
-        rows.push({ kind: 'leg', key: leg.id, leg, opening: false, slackMin: gap?.slackMin ?? null, gapMin: gap?.gapMin ?? null })
+        rows.push({ kind: 'leg', key: leg.id, leg, edge: null, slackMin: gap?.slackMin ?? null, gapMin: gap?.gapMin ?? null })
       } else {
         // 没有通勤时也要有一行 —— 否则两张卡片会贴在一起，看不出先后。
         // 大段空档额外标出分钟数：「机场等 3 小时」是有用的信息，不能静默吞掉。
@@ -85,6 +88,8 @@ export function buildTimeline(day: Day): TimelineRow[] {
 
     rows.push({ kind: 'event', key: ev.id, event: ev })
   })
+
+  if (closing) rows.push({ kind: 'leg', key: closing.id, leg: closing, edge: 'closing', slackMin: null, gapMin: null })
 
   return rows
 }

@@ -350,11 +350,11 @@ function VariantList({ variants }: { variants: TripEvent['variants'] }) {
 /**
  * 两张卡片之间的通勤条：一段虚线 + 交通方式 + 时长 + 导航。
  *
- * 当天的开场段（昨晚住处 → 第一站）也走这里，
- * 只是多说一句起点是谁 —— 它前面没有卡片，不说就不知道人是从哪儿出门的。
+ * 当天的开场段（早上的住处 → 第一站）与收尾段（最后一站 → 当晚住处）也走这里，
+ * 只是多说一句起点 / 终点是谁 —— 它前面 / 后面没有卡片，不说就不知道人从哪儿出门、回哪儿去。
  */
 function LegConnector({ row, places }: { row: LegRow; places: Map<string, Place> }) {
-  const { leg, opening, slackMin } = row
+  const { leg, edge, slackMin } = row
   const t = TRANSPORTS[leg.mode]
   const Icon = TRANSPORT_ICON[leg.mode]
   const to = leg.to ? places.get(leg.to) : undefined
@@ -367,9 +367,8 @@ function LegConnector({ row, places }: { row: LegRow; places: Map<string, Place>
         <span aria-hidden className="w-px border-l border-dashed border-[var(--fog)]" />
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 pl-1 text-[12px] text-graphite">
-        {opening && from && (
-          <span className="min-w-0 truncate text-soft">{from.name} 出发</span>
-        )}
+        {edge === 'opening' && from && <span className="min-w-0 truncate text-soft">{from.name} 出发</span>}
+        {edge === 'closing' && to && <span className="min-w-0 truncate text-soft">回{to.name}</span>}
         <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
           <Icon size={13} aria-hidden />
           {t.zh}

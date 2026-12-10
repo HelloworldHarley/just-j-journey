@@ -17,10 +17,18 @@ export interface DayStop {
   nameEn?: string
   /** [lng, lat] —— GeoJSON 顺序，与 Place.coord 一致 */
   coord: [number, number]
-  /** 这一站对应的事件（同一地点连续出现时合并进来）。开场站没有事件 */
+  /** 这一站对应的事件（同一地点连续出现时合并进来）。开场 / 收尾站没有事件 */
   eventIds: string[]
-  /** `stay` = 当天的开场站（昨晚住处），它不对应任何一项安排 */
-  origin: 'event' | 'stay'
+  /**
+   * `stay` = 当天的开场站（早上的住处），`return` = 收尾站（当晚的住处，与开场站不是同一处时才有）。
+   * 它们不对应任何一项安排
+   */
+  origin: 'event' | 'stay' | 'return'
+}
+
+/** 开场 / 收尾站在小卡与读屏里怎么说明自己 —— 不说就是一张没有事件的空卡 */
+export function originNote(origin: DayStop['origin']): string | null {
+  return origin === 'stay' ? '今天从这里出发' : origin === 'return' ? '今晚回到这里' : null
 }
 
 /** 相邻两站之间的一段。真路与兜底直连在图上画法不同，所以分开成段而不是一条整线。 */
@@ -29,6 +37,8 @@ export interface DaySegment {
   coords: [number, number][]
   /** true = 来自预计算的真实路网；false = 两点直连的兜底 */
   real: boolean
+  /** 这一段是飞的 —— 取景在这里断开（sceneBounds） */
+  flight: boolean
 }
 
 export interface DayPath {
@@ -37,8 +47,12 @@ export interface DayPath {
   /** 这一天的路径色：按天号取色环（colors.ts 的 dayColor）—— 不按数组下标，乱序书写也不会错位 */
   color: string
   stops: DayStop[]
-  /** 逐段的动线；stops 少于 2 站时为空 */
+  /** 逐段的动线；stops 少于 2 站时为空。回环时最后一段从末站回到 1 号站 */
   segments: DaySegment[]
+  /** 收尾段回到当天的 1 号站（早上从哪儿出门、晚上回哪儿）：不多一枚 pin，线连回 1 号站 */
+  loop: boolean
+  /** 行程的家（Trip.home）—— 取景时认出哪一截是家那头 */
+  home: string | null
 }
 
 /**
@@ -46,6 +60,7 @@ export interface DayPath {
  *
  * - **开场站**：当天的开场通勤（昨晚住处 → 第一站，见 tripmd 的 legsOf）
  *   把住处顶成当天第 1 站，其余序号顺延。它没有事件 —— 从酒店出门不是一项安排；
+ * - **收尾**：收尾通勤（最后一站 → 当晚住处）回到 1 号站就连回去（loop），否则住处成为最后一站；
  * - 无坐标的地点跳过，**不断链**（前后两站直接相连）；
  * - 同一地点**连续**出现（酒店放行李 → 酒店晚餐）合并为一站，eventIds 追加 ——
  *   否则同一坐标叠两枚序号 pin；
@@ -57,7 +72,10 @@ export interface DayPath {
 export function dayPaths(trip: Trip): DayPath[] {
   const places = new Map(trip.places.map((p) => [p.id, p]))
   return trip.days.map((day) => {
-    const { opening, after } = legsOf(day)
+    const { opening, closing, after } = legsOf(day)
+    // 最后一个事件出去的是收尾段（legsOf 不把它放进 after）
+    const lastId = day.events.at(-1)?.id
+    const departOf = (eventId: string): Leg | undefined => (eventId === lastId ? closing : after.get(eventId))
     const nodes: { stop: DayStop; depart: Leg | undefined }[] = []
     const push = (
       place: { id: string; name: string; nameEn?: string; coord: [number, number] },
@@ -89,18 +107,23 @@ export function dayPaths(trip: Trip): DayPath[] {
       if (last && last.stop.placeId === place.id) {
         last.stop.eventIds.push(ev.id)
         // 合并站的出发段以**最后**一个事件为准：离开这一站走的是它的 to_next
-        last.depart = after.get(ev.id)
+        last.depart = departOf(ev.id)
         continue
       }
-      push({ ...place, coord: place.coord }, 'event', [ev.id], after.get(ev.id))
+      push({ ...place, coord: place.coord }, 'event', [ev.id], departOf(ev.id))
     }
 
+    const to = closing?.to ? places.get(closing.to) : undefined
+    const loop = nodes.length > 1 && to !== undefined && nodes[0]!.stop.placeId === to.id
+    if (to?.coord && !loop && nodes.at(-1)?.stop.placeId !== to.id) push({ ...to, coord: to.coord }, 'return', [], undefined)
+
     const segments: DaySegment[] = []
-    for (let i = 0; i + 1 < nodes.length; i++) {
-      const a = nodes[i]!
-      const b = nodes[i + 1]!
+    const ring = loop ? [...nodes, nodes[0]!] : nodes
+    for (let i = 0; i + 1 < ring.length; i++) {
+      const a = ring[i]!
+      const b = ring[i + 1]!
       const route = routeOf(a.depart, a.stop, b.stop)
-      segments.push({ coords: route ?? [a.stop.coord, b.stop.coord], real: route !== null })
+      segments.push({ coords: route ?? straightLine(a.stop.coord, b.stop.coord), real: route !== null, flight: a.depart?.mode === 'flight' })
     }
 
     return {
@@ -109,6 +132,8 @@ export function dayPaths(trip: Trip): DayPath[] {
       color: dayColor(day.index),
       stops: nodes.map((n) => n.stop),
       segments,
+      loop,
+      home: trip.home,
     }
   })
 }
@@ -134,14 +159,46 @@ function routeOf(leg: Leg | undefined, a: DayStop, b: DayStop): [number, number]
  * 这一档把路况整个拿掉，只留顺序和方位。
  *
  * 每段都记成 `real: false`：这个模式下**没有**真假之分，图上再分实虚就是在说谎 ——
- * 哪几段有真路，切回去看。
+ * 哪几段有真路，切回去看。段与 `path.segments` 一一对应（回环那段也在），飞不飞照抄。
  */
-export function straightSegments(stops: readonly DayStop[]): DaySegment[] {
-  const out: DaySegment[] = []
-  for (let i = 0; i + 1 < stops.length; i++) {
-    out.push({ coords: [stops[i]!.coord, stops[i + 1]!.coord], real: false })
-  }
-  return out
+export function straightSegments(path: Pick<DayPath, 'stops' | 'segments' | 'loop'>): DaySegment[] {
+  const ring = ringOf(path)
+  return path.segments.map((s, i) => ({ coords: straightLine(ring[i]!.coord, ring[i + 1]!.coord), real: false, flight: s.flight }))
+}
+
+/**
+ * 两点直连。经度差超过 180° 时终点挪 ±360°，线走近的那一边 —— 洛杉矶 → 东京横跨太平洋，
+ * 而不是向西绕地球大半圈、正好横穿整个目的地。maplibre 认得超出 ±180 的经度，
+ * pin（Marker）也会就近换到同一份世界副本上；每段是独立的一条线，段与段之间不必接续
+ */
+function straightLine(a: [number, number], b: [number, number]): [number, number][] {
+  const d = b[0] - a[0]
+  return [a, [d > 180 ? b[0] - 360 : d < -180 ? b[0] + 360 : b[0], b[1]]]
+}
+
+/** 按动线顺序的站：回环时末尾再接一次 1 号站 —— 第 i 段连 ring[i] → ring[i + 1] */
+function ringOf(path: Pick<DayPath, 'stops' | 'loop'>): DayStop[] {
+  return path.loop && path.stops.length > 0 ? [...path.stops, path.stops[0]!] : path.stops
+}
+
+/**
+ * 取景该框哪些点。一天的动线在飞行段处断开成几截（飞行段本身不进任何一截）；
+ * 断开、且有一截含行程的家时，只框不含家的那几截 —— 西雅图那种「从家飞去、飞回家」的首尾两天，
+ * 框住两千公里外的家，目的地就缩成一个点（Harley 2026-12-09）。弧线照画，手动缩放看得到家。
+ * 没有飞行段、或飞行段两端都不是家（行程中段的国内航班）时，全部照框
+ */
+function framePoints(path: Pick<DayPath, 'stops' | 'segments' | 'loop' | 'home'>): [number, number][] {
+  const pieces: { home: boolean; pts: [number, number][] }[] = []
+  ringOf(path).forEach((stop, i) => {
+    const seg = i > 0 ? path.segments[i - 1] : undefined
+    let cur = pieces.at(-1)
+    if (!cur || seg?.flight) pieces.push((cur = { home: false, pts: [] }))
+    else if (seg) cur.pts.push(...seg.coords)
+    cur.home ||= stop.placeId === path.home
+    cur.pts.push(stop.coord)
+  })
+  const away = pieces.length > 1 ? pieces.filter((p) => !p.home) : pieces
+  return (away.length > 0 ? away : pieces).flatMap((p) => p.pts)
 }
 
 /** pin 的身份：一枚 pin = 某一天的某一站 */
@@ -229,15 +286,13 @@ function px(v: number): number {
  * 单点也返回（零面积框），fitBounds 配 maxZoom 即可正常落点。
  *
  * 站点和路线顶点都要算：真实路网会绕出站点包络框之外（跨湖绕桥能鼓出好几公里），
- * 只框站点会把路线切掉一截。而只框路线又会漏掉孤零零的单站日。
+ * 只框站点会把路线切掉一截。而只框路线又会漏掉孤零零的单站日。从家飞去 / 飞回家的那几截不框（framePoints）。
  */
 export function sceneBounds(
-  paths: DayPath[],
+  paths: readonly Pick<DayPath, 'dayIndex' | 'stops' | 'segments' | 'loop' | 'home'>[],
   dayIndex: number | null,
 ): [[number, number], [number, number]] | null {
-  const pts = paths
-    .filter((p) => dayIndex === null || p.dayIndex === dayIndex)
-    .flatMap((p) => [...p.stops.map((s) => s.coord), ...p.segments.flatMap((s) => s.coords)])
+  const pts = paths.filter((p) => dayIndex === null || p.dayIndex === dayIndex).flatMap(framePoints)
   if (pts.length === 0) return null
   let west = Infinity
   let south = Infinity

@@ -1,5 +1,5 @@
 import type { Day, Leg, Place, Transport, Trip, TripEvent } from '@jjj/schema'
-import { legsOf } from './resolve.ts'
+import { legsOf, type DayLegs } from './resolve.ts'
 import { formatDurationCompact, formatLatLng } from './values.ts'
 
 /**
@@ -55,7 +55,7 @@ function flowMap(entries: [string, FlowVal][]): string {
 
 // ── 各区块 ──────────────────────────────────────────────────────
 
-function frontmatter(trip: Trip): string {
+function frontmatter(trip: Trip, placeById: Map<string, Place>): string {
   const L = ['---']
   L.push(`id: ${scalar(trip.id)}`)
   L.push(`title: ${scalar(trip.title)}`)
@@ -66,6 +66,8 @@ function frontmatter(trip: Trip): string {
   L.push(`end: ${trip.dates.end}`)
   if (trip.travelers !== undefined) L.push(`travelers: ${trip.travelers}`)
   if (trip.currency) L.push(`currency: ${scalar(trip.currency)}`)
+  const home = trip.home === null ? undefined : placeById.get(trip.home)
+  if (home) L.push(`home: ${scalar(home.name)}`)
   // 缺省值不写：规范形态不留默认值歧义，二次往返字节稳定
   if (trip.visibility !== 'private') L.push(`visibility: ${trip.visibility}`)
   L.push('---')
@@ -163,7 +165,7 @@ function placesBlock(trip: Trip): string | null {
   return L.join('\n')
 }
 
-function dayBlock(day: Day, opening: Leg | undefined): string | null {
+function dayBlock(day: Day, { opening, closing }: Pick<DayLegs, 'opening' | 'closing'>): string | null {
   const L: string[] = []
   if (day.theme) L.push(`theme: ${scalar(day.theme)}`)
   if (day.sunrise) L.push(`sunrise: ${scalar(day.sunrise)}`)
@@ -171,6 +173,8 @@ function dayBlock(day: Day, opening: Leg | undefined): string | null {
   // 开场通勤住在天上而不是首个事件上：删掉当天第一个事件时它不会跟着烂，
   // 重新 parse 就自动指向新的第一站
   if (opening) L.push(`from_stay: ${legFlow(opening)}`)
+  // 收尾通勤同理：挂在最后一个事件上，但写回天上 —— 末卡一换，它跟着删、不会接到新的末卡上
+  if (closing) L.push(`to_stay: ${legFlow(closing)}`)
   if (L.length === 0) return null
   return ['```trip-day', ...L, '```'].join('\n')
 }
@@ -284,7 +288,7 @@ export function serialize(trip: Trip): string {
   const placeById = new Map(trip.places.map((p) => [p.id, p]))
   const chunks: (string | null)[] = []
 
-  chunks.push(frontmatter(trip))
+  chunks.push(frontmatter(trip, placeById))
   chunks.push(`# ${trip.title}`)
   chunks.push(constraintsBlock(trip))
   chunks.push(journeysBlock(trip))
@@ -293,10 +297,11 @@ export function serialize(trip: Trip): string {
   chunks.push(placesBlock(trip))
 
   for (const day of trip.days) {
-    // 开场段不挂在任何事件上，它回写进 trip-day 块；其余的写进出发那个事件的 to_next
-    const { opening, after } = legsOf(day)
+    // 开场 / 收尾段回写进 trip-day 块；其余的写进出发那个事件的 to_next
+    const legs = legsOf(day)
+    const { after } = legs
     const parts: (string | null)[] = [`## Day ${day.index} · ${day.date}`]
-    parts.push(dayBlock(day, opening))
+    parts.push(dayBlock(day, legs))
     if (day.intro) parts.push(day.intro)
 
     for (const ev of day.events) {

@@ -226,7 +226,8 @@ export const LegSchema = z.object({
    * （Day 1 的 Astra 就出现两次），placeId 对不出唯一的位置。
    *
    * **null = 当天的开场那一段**：从昨晚住处到第一个事件，前面没有事件可挂。
-   * 由 `trip-day` 的 `from_stay` 派生，起点从 `trip-stays` 区间认领。
+   * 由 `trip-day` 的 `from_stay` 派生，起点从 `trip-stays` 区间（或行程的家）认领。
+   * 挂在**最后一个事件**上的是收尾那一段（`to_stay`，回当晚住处）—— 读的时候只走 `legsOf`。
    */
   afterEventId: z.string().min(1).nullable(),
   /** placeId；起点或终点没有地点时为 null */
@@ -371,6 +372,8 @@ export const TripSchema = z.object({
   travelers: z.number().int().positive().optional(),
   currency: z.string().optional(),
   visibility: z.enum(VISIBILITIES).default('private'),
+  /** frontmatter `home:` 指向的地点 id —— 行程首尾那一早一晚没有住宿区间时，出门与回家认这里 */
+  home: z.string().nullable().default(null),
   constraints: z.array(ConstraintSchema).default([]),
   /** 长途（前置声明，事件按名引用） */
   journeys: z.array(JourneySchema).default([]),

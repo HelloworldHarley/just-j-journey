@@ -1,4 +1,5 @@
 import type { Leg, Place, Trip, TransportMode } from '@jjj/schema'
+import { isHome } from './resolve.ts'
 
 /**
  * 真实路网几何 —— 全仓唯一的一份「路线该怎么对上行程」。
@@ -69,7 +70,8 @@ export interface RouteNeed {
  *
  * 三种排除都是「算不出来」而不是「懒得算」：不在 `ROUTE_PROFILE` 里的方式
  * （轨道 / 公交 / 轮渡 / 飞行）没有公开线路几何；端点缺坐标无从算起；
- * 首尾同点没有路可言。**一段 leg 一条**，同一对地点在不同天重复出现会重复计数，
+ * 首尾同点没有路可言。第四种是「不许算」：一端是住宅（`isHome`）的段不发 ——
+ * 家的精确坐标不出本机（Harley 2026-12-09），这几段在地图上画虚线。**一段 leg 一条**，同一对地点在不同天重复出现会重复计数，
  * 请求前由调用方按 key 去重即可。
  */
 export function routableLegs(trip: Trip): RouteNeed[] {
@@ -81,6 +83,7 @@ export function routableLegs(trip: Trip): RouteNeed[] {
       const from = byId.get(leg.from)
       const to = byId.get(leg.to)
       if (!from?.coord || !to?.coord) continue
+      if (isHome(from) || isHome(to)) continue
       if (sameCoord(from.coord, to.coord)) continue
       out.push({ key: routeKey(leg.mode, leg.from, leg.to), mode: leg.mode, from, to })
     }

@@ -8,6 +8,7 @@ start: 2026-11-20
 end: 2026-11-23
 travelers: 2
 currency: JPY
+home: 家（洛杉矶）
 ---
 
 # 全要素演示 · 东京箱根京都
@@ -176,6 +177,9 @@ currency: JPY
   category: food
 - name: 朋友家（三宫）
   category: home
+- name: 家（洛杉矶）
+  coord: 34.05, -118.25
+  category: home
 - name: 神户机场海上码头
   en: Kobe Airport Bay Shuttle Terminal
   category: transit
@@ -191,6 +195,8 @@ currency: JPY
 theme: 落地东京，浅草的第一晚
 sunrise: "06:19"
 sunset: "16:32"
+from_stay: {mode: flight, label: 前一天开车去 LAX，DL7 08:05 起飞}
+to_stay: {mode: walk, minutes: 5, label: 走回酒店}
 ```
 
 演示日：中转航班、跨日出发、多人一人一票、全空待填骨架、模糊时段、预订状态。
@@ -364,6 +370,7 @@ theme: 新干线换乘进京都，古都压马路
 sunrise: "06:39"
 sunset: "16:47"
 from_stay: {mode: bus, minutes: 40, label: 旅馆班车下山到小田原站}
+to_stay: {mode: rideshare, minutes: 12, label: 打车回京都站前}
 ```
 
 演示日：高铁换乘票、下午模糊时段、警告注意、可选卡、酒店模块半填、识别不出金额的费用。
@@ -459,6 +466,7 @@ theme: 神户快闪，海上进机场
 sunrise: "06:41"
 sunset: "16:46"
 from_stay: {mode: walk, minutes: 6, label: 京都站前，出门就是}
+to_stay: {mode: flight, label: UA34 落地 SFO，转机回家}
 ```
 
 演示日：上午模糊时段、巴士票、轮渡票、待订角标、东行同日到达。
@@ -568,6 +576,8 @@ icon: 🧪
 - **预订两态**：酒店「需预订 + 截止日」琥珀，泥鳅锅「已预订」灰调
 - **模糊时段**：晚餐 `evening` → 时间列显示「傍晚」
 - **待定 + 可选**：屋顶酒吧同时有「待定」角标和虚线左边条
+- **从家出发**：frontmatter `home: 家（洛杉矶）`，首日早上没有住宿区间，`from_stay` 回落到家 —— 首卡之前一根「家（洛杉矶） 出发 · 飞机」通勤条，不另起一张出发卡；地图上这一天只框东京那一截
+- **回住处**：`to_stay` 把屋顶酒吧接回酒店 —— 末卡之后一根「回浅草豪景酒店」通勤条，地图上线连回 1 号站
 
 ### Day 2 · 火车与民宿
 
@@ -595,3 +605,4 @@ icon: 🧪
 - **待订角标**：神户牛只挂 flag 不写 booking 块
 - **住宅（`home`）**：朋友家小坐 —— 沙发图标、「住宅」标签；地点不写 en 和坐标，地图上不出点、也不进「缺坐标」提示，`enrich --geocode` 不拿它去查；公开版和民宿一样当私密地点
 - **东行同日到达**：UA34 起飞 18:30、同日 11:10 落地，右端日期不变
+- **飞回家**：末日晚上所有住宿都已退房，`to_stay` 回落到 frontmatter 的家 —— 末卡之后「回家（洛杉矶）」；公开版里它接着带 hide 的返程卡，整段不发

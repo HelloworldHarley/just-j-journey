@@ -18,6 +18,7 @@ import {
   cardFocusOffset,
   dashCasing,
   dayPaths,
+  originNote,
   pinOffsets,
   sceneBounds,
   startFlagOffset,
@@ -176,7 +177,7 @@ export default function MapView({ trip }: { trip: Trip }) {
     () =>
       realRoutes
         ? paths
-        : paths.map((p) => ({ ...p, segments: straightSegments(p.stops) })),
+        : paths.map((p) => ({ ...p, segments: straightSegments(p) })),
     [paths, realRoutes],
   )
   // 建图与切天的回调都活在 effect 闭包里，重建地图的代价又太大 —— 走 ref 读当前档
@@ -342,7 +343,7 @@ export default function MapView({ trip }: { trip: Trip }) {
         el.textContent = String(stop.seq)
         el.setAttribute(
           'aria-label',
-          `${stop.name} · ${dayLabel(p.dayIndex)} 第 ${stop.seq} 站${stop.origin === 'stay' ? '（今天从这里出发）' : ''}`,
+          `${stop.name} · ${dayLabel(p.dayIndex)} 第 ${stop.seq} 站${originNote(stop.origin) ? `（${originNote(stop.origin)}）` : ''}`,
         )
         el.addEventListener('click', (e) => {
           e.stopPropagation()

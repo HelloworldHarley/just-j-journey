@@ -27,7 +27,7 @@ import {
 } from './blocks.ts'
 import { travelerCount } from './cost.ts'
 import { buildDays } from './days.ts'
-import { checkCoordOutliers, lintDayFlow, lintDayOpening, lintMissingLegs, lintUnreferenced } from './lint.ts'
+import { checkCoordOutliers, lintDayClosing, lintDayFlow, lintDayOpening, lintHome, lintMissingLegs, lintUnreferenced } from './lint.ts'
 import { detailIndex } from './resolve.ts'
 import { daysBetween, stableId } from './values.ts'
 import { VISIBILITY } from './vocab.ts'
@@ -56,6 +56,8 @@ const FRONTMATTER = {
     currency: { read: currency },
     // 拼错的 visibility 不能兜成 public —— 那是把私事发出去；按 private 处理并大声说
     visibility: { read: oneOf(VISIBILITY), level: 'warning', otherwise: '按 private 处理' },
+    // 行程的家：地点表里的一个地点。首尾那一早一晚没有住宿时，from_stay / to_stay 认它
+    home: { read: text },
   },
 } satisfies RecordSpec<Fields>
 
@@ -111,14 +113,20 @@ export function parse(src: string): ParseResult {
   const resolvePlaceRef = makePlaceResolver(bag, places)
   const constraints = readConstraints(bag, scan.constraintFences)
   const { journeys, stays, rentals, detailNames, detailLines } = readFrontBlocks(ctx, scan, resolvePlaceRef)
+  // 没声明的照常自动建档（类别 home）并提醒；声明了但类别不是 home 的另报一条
+  const homeLine = head.cursor.lineOf('home')
+  const homeId = v.home === undefined ? null : resolvePlaceRef(v.home, homeLine, 'home')
+  const homePlace = homeId === null ? undefined : [...places.values()].find((p) => p.id === homeId)
+  if (homePlace) lintHome(bag, homePlace, homeLine)
+  const home = homePlace ? { id: homePlace.id, name: homePlace.name } : null
 
   // ── 天 ──
-  // stays 也进来：当天的开场通勤（住处 → 第一站）从住宿区间认领起点
+  // 住宿与家也进来：当天的开场 / 收尾通勤从它们认领起止点
   const { days, flows } = buildDays(ctx, scan.rawDays, {
     dates: { start, end },
     resolvePlaceRef,
     detailNames,
-    stays,
+    base: { stays, home, dates: { start, end } },
   })
   days.sort((a, b) => a.date.localeCompare(b.date))
 
@@ -128,9 +136,10 @@ export function parse(src: string): ParseResult {
   // ── 语义 lint ──
   lintDayFlow(bag, flows)
   lintDayOpening(bag, flows)
+  lintDayClosing(bag, flows)
   lintMissingLegs(bag, flows)
   lintUnreferenced(bag, { journeys, stays, rentals }, refIndex.firstRef, detailLines)
-  checkCoordOutliers(bag, [...places.values()], placeLines)
+  checkCoordOutliers(bag, [...places.values()], placeLines, home?.id ?? null)
 
   // ── 附录 ──
   const refs: Reference[] = []
@@ -156,6 +165,7 @@ export function parse(src: string): ParseResult {
     travelers: v.travelers,
     currency: v.currency,
     visibility: v.visibility ?? 'private',
+    home: home?.id ?? null,
     constraints,
     journeys,
     stays,

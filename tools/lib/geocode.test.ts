@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { geocodeQueries, judgeHit } from './geocode.ts'
+import { geocodeQueries, judgeHit, viewboxOf } from './geocode.ts'
 
 describe('geocodeQueries：从最全到最短', () => {
   it('en 里有门牌：整串之后先按门牌查，再退回按店名查', () => {
@@ -61,5 +61,24 @@ describe('judgeHit：结果可不可信，说清理由', () => {
     const plain = { nameEn: 'Grand Harbor Oyster House Pier 9 Portland' }
     const doubt = judgeHit({ place: plain, query: 'Grand Harbor Oyster House', queries: geocodeQueries({ name: 'x', ...plain }), inBox: true })
     expect(doubt).not.toContain('分店')
+  })
+})
+
+describe('viewboxOf：给 Nominatim 的软偏置窗口', () => {
+  it('不用住宅和民宿的坐标 —— 框的边减 0.5 就是它的精确位置', () => {
+    const box = viewboxOf([
+      { coord: [-120, 40], category: 'sight' },
+      { coord: [-100, 30], category: 'home' },
+      { coord: [-90, 50], category: 'homestay' },
+    ])
+    expect(box).toEqual([-120.5, 39.5, -119.5, 40.5])
+  })
+
+  it('只剩私密地点时不给 viewbox', () => {
+    expect(viewboxOf([{ coord: [-100, 30], category: 'home' }])).toBeNull()
+  })
+
+  it('没坐标的地点不参与', () => {
+    expect(viewboxOf([{ coord: null, category: 'sight' }])).toBeNull()
   })
 })

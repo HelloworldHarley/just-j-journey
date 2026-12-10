@@ -441,7 +441,7 @@ describe('straightSegments', () => {
     // 前提：这一天第一段本来是真路，顶点比两站多
     expect(p!.segments[0]!.coords).toEqual(decodePolyline(GEOM))
 
-    expect(straightSegments(p!.stops).map((s) => s.coords)).toEqual([
+    expect(straightSegments(p!).map((s) => s.coords)).toEqual([
       [SEA, UW],
       [UW, RAINIER],
     ])
@@ -449,13 +449,13 @@ describe('straightSegments', () => {
 
   it('每一段都算估计 —— 这个模式下不再有真假之分', () => {
     const [p] = dayPaths(threeStops)
-    expect(straightSegments(p!.stops).map((s) => s.real)).toEqual([false, false])
+    expect(straightSegments(p!).map((s) => s.real)).toEqual([false, false])
   })
 
   it('不足两站时没有线可画', () => {
     const [p] = dayPaths(trip([day(1, [ev('e1', 'a')])], places3))
-    expect(straightSegments(p!.stops)).toEqual([])
-    expect(straightSegments([])).toEqual([])
+    expect(straightSegments(p!)).toEqual([])
+    expect(straightSegments({ stops: [], segments: [], loop: false })).toEqual([])
   })
 })
 
@@ -504,5 +504,121 @@ describe('dashCasing', () => {
 
   it('不加宽时原样返回 —— 没有可缩的', () => {
     expect(dashCasing(2.5, 2, 0)).toEqual({ width: 2.5, dasharray: [2, 2] })
+  })
+})
+
+describe('dayPaths · 收尾段（最后一站 → 当晚住处）', () => {
+  const HOME: [number, number] = [-117.9, 33.7]
+  const fly = (afterEventId: string | null, from: string, to: string): Leg =>
+    makeLeg({ id: `f-${afterEventId}`, afterEventId, from, to, mode: 'flight' })
+
+  it('早上从家出门、晚上回家：不多一枚 pin，线连回 1 号站', () => {
+    const t = trip(
+      [day(1, [ev('e1', 'a'), ev('e2', 'b')], [leg(null, 'home', 'a', null), leg('e2', 'b', 'home', null)])],
+      [place('home', HOME), place('a', SEA), place('b', UW)],
+    )
+    const [p] = dayPaths(t)
+    expect(p!.stops.map((s) => s.seq)).toEqual([1, 2, 3])
+    expect(p!.loop).toBe(true)
+    expect(segCoords(p!)).toEqual([
+      [HOME, SEA],
+      [SEA, UW],
+      [UW, HOME],
+    ])
+    expect(straightSegments(p!).map((s) => s.coords)).toEqual([
+      [HOME, SEA],
+      [SEA, UW],
+      [UW, HOME],
+    ])
+  })
+
+  it('收尾回到另一处（换酒店那天）：新加一站，不回环', () => {
+    const t = trip(
+      [day(1, [ev('e1', 'a'), ev('e2', 'b')], [leg(null, 'hotel', 'a', null), leg('e2', 'b', 'cabin', null)])],
+      [place('hotel', SEA), place('a', UW), place('b', RAINIER), place('cabin', HOME)],
+    )
+    const [p] = dayPaths(t)
+    expect(p!.stops.map((s) => [s.placeId, s.origin])).toEqual([
+      ['hotel', 'stay'],
+      ['a', 'event'],
+      ['b', 'event'],
+      ['cabin', 'return'],
+    ])
+    expect(p!.loop).toBe(false)
+    expect(segCoords(p!).at(-1)).toEqual([RAINIER, HOME])
+  })
+
+  it('收尾段有几何画实线', () => {
+    const t = trip([day(1, [ev('e1', 'a')], [leg('e1', 'a', 'hotel', GEOM)])], [place('hotel', UW), place('a', SEA)])
+    expect(segReal(dayPaths(t)[0]!)).toEqual([true])
+  })
+
+  it('有飞行段时取景只框不含家的那一截', () => {
+    const t = trip(
+      [day(1, [ev('e1', 'a'), ev('e2', 'b')], [fly(null, 'home', 'a'), leg('e1', 'a', 'b', null)])],
+      [place('home', HOME), place('a', SEA), place('b', UW)],
+      { home: 'home' },
+    )
+    expect(sceneBounds(dayPaths(t), 1)).toEqual([
+      [-122.33, 47.6],
+      [-122.3, 47.65],
+    ])
+  })
+
+  it('飞回家那天同样只框目的地那一截；全程视图也不框家', () => {
+    const t = trip(
+      [
+        day(1, [ev('e1', 'a')], [fly(null, 'home', 'a')]),
+        day(2, [ev('e2', 'b')], [fly('e2', 'b', 'home')]),
+      ],
+      [place('home', HOME), place('a', SEA), place('b', UW)],
+      { home: 'home' },
+    )
+    expect(sceneBounds(dayPaths(t), 2)).toEqual([UW, UW])
+    expect(sceneBounds(dayPaths(t), null)).toEqual([
+      [-122.33, 47.6],
+      [-122.3, 47.65],
+    ])
+  })
+
+  it('飞行段两端都不是家（行程中段的国内航班）：两边都框', () => {
+    const t = trip(
+      [day(1, [ev('e1', 'a'), ev('e2', 'b')], [makeLeg({ id: 'f', afterEventId: 'e1', from: 'a', to: 'b', mode: 'flight' })])],
+      [place('home', HOME), place('a', SEA), place('b', RAINIER)],
+      { home: 'home' },
+    )
+    expect(sceneBounds(dayPaths(t), 1)).toEqual([
+      [-122.33, 46.9],
+      [-121.7, 47.6],
+    ])
+  })
+
+  it('没有飞行段：家照常在框里', () => {
+    const t = trip(
+      [day(1, [ev('e1', 'a')], [leg(null, 'home', 'a', null)])],
+      [place('home', HOME), place('a', SEA)],
+      { home: 'home' },
+    )
+    expect(sceneBounds(dayPaths(t), 1)).toEqual([
+      [-122.33, 33.7],
+      [-117.9, 47.6],
+    ])
+  })
+
+  it('跨 180° 经线的直连走近路（横跨太平洋），不向西绕地球大半圈、横穿目的地', () => {
+    const WEST: [number, number] = [-118, 34]
+    const EAST: [number, number] = [140, 35]
+    const t = trip(
+      [day(1, [ev('e1', 'a')], [fly(null, 'home', 'a'), fly('e1', 'a', 'home')])],
+      [place('home', WEST), place('a', EAST)],
+      { home: 'home' },
+    )
+    const [p] = dayPaths(t)
+    const near = [
+      [WEST, [-220, 35]],
+      [EAST, [242, 34]],
+    ]
+    expect(segCoords(p!)).toEqual(near)
+    expect(straightSegments(p!).map((s) => s.coords)).toEqual(near)
   })
 })

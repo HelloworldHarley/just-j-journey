@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { adjacentLegs, detailIndex, legsOf, missingCoords, resolveDetails, stayAtHome, stayOfMorning } from '../src/resolve.ts'
+import { adjacentLegs, atAnchor, detailIndex, legsOf, missingCoords, morningAnchor, nightAnchor, resolveDetails, stayAtHome, type AnchorBase } from '../src/resolve.ts'
 import { parse } from '../src/parse.ts'
 import { serialize } from '../src/serialize.ts'
 import type { Day, Place, Stay, Trip, TripEvent } from '@jjj/schema'
@@ -121,7 +121,7 @@ detail: 去程航班
   })
 })
 
-describe('stayOfMorning', () => {
+describe('morningAnchor / nightAnchor：一天从哪儿出门、晚上回哪儿', () => {
   /** Astra：10-01 16:00 入住 → 10-03 09:45 退房 */
   const astra: Stay = {
     what: 'Astra Hotel',
@@ -137,37 +137,111 @@ describe('stayOfMorning', () => {
     to: { raw: '2026-10-04 07:15', date: '2026-10-04', minute: 435 },
   }
   const stays = [astra, cabin]
+  /** 行程 10-01 → 10-04：第一天早上、最后一天晚上 */
+  const dates = { start: '2026-10-01', end: '2026-10-04' }
+  const base: AnchorBase = { stays, home: null, dates }
+  const home = { id: 'p-home', name: '家' }
+  const withHome: AnchorBase = { stays, home, dates }
+  const atHome = { placeId: 'p-home', name: '家', stay: null }
 
-  it('入住当天没有住处 —— 那天早上你还没到', () => {
-    expect(stayOfMorning(stays, '2026-10-01')).toBeNull()
+  describe('早上（住宿 from.date < 当天 ≤ to.date）', () => {
+    it('入住当天没有住处 —— 那天早上你还没到', () => {
+      expect(morningAnchor(base, '2026-10-01')).toBeNull()
+    })
+
+    it('入住次日在住处醒来，名字与地点都认住宿', () => {
+      expect(morningAnchor(base, '2026-10-02')).toEqual({ placeId: 'p-astra', name: 'Astra Hotel', stay: astra, expected: true })
+    })
+
+    it('退房当天仍算 —— 早上人还在房里', () => {
+      expect(morningAnchor(base, '2026-10-03')?.stay).toBe(astra)
+    })
+
+    it('换住处那天认新的那条', () => {
+      expect(morningAnchor(base, '2026-10-04')?.stay).toBe(cabin)
+    })
+
+    it('全部退完之后没有住处', () => {
+      expect(morningAnchor(base, '2026-10-05')).toBeNull()
+    })
+
+    it('只比日期不比时刻 —— 凌晨退房也算你在那儿醒的', () => {
+      const redEye: Stay = { ...astra, to: { raw: '2026-10-03 04:00', date: '2026-10-03', minute: 240 } }
+      expect(morningAnchor({ stays: [redEye], home: null, dates }, '2026-10-03')?.stay).toBe(redEye)
+    })
   })
 
-  it('入住次日在住处醒来', () => {
-    expect(stayOfMorning(stays, '2026-10-02')?.what).toBe('Astra Hotel')
+  describe('晚上（住宿 from.date ≤ 当天 < to.date）', () => {
+    it('入住当天算、退房当天不算', () => {
+      expect(nightAnchor(base, '2026-10-01')?.stay).toBe(astra)
+      expect(nightAnchor(base, '2026-10-02')?.stay).toBe(astra)
+      expect(nightAnchor(base, '2026-10-03')?.stay).toBe(cabin)
+    })
+
+    it('最后一段退房那天晚上没有住处', () => {
+      expect(nightAnchor(base, '2026-10-04')).toBeNull()
+    })
   })
 
-  it('退房当天仍算 —— 早上人还在房里', () => {
-    expect(stayOfMorning(stays, '2026-10-03')?.what).toBe('Astra Hotel')
+  describe('行程的家（frontmatter `home:`）', () => {
+    it('第一段住宿入住那天（及之前）的早上从家出门', () => {
+      expect(morningAnchor(withHome, '2026-10-01')).toMatchObject(atHome)
+      expect(morningAnchor(withHome, '2026-09-30')).toMatchObject(atHome)
+    })
+
+    it('最后一段住宿退房那天（及之后）的晚上回家', () => {
+      expect(nightAnchor(withHome, '2026-10-04')).toMatchObject(atHome)
+      expect(nightAnchor(withHome, '2026-10-05')).toMatchObject(atHome)
+    })
+
+    it('住宿区间优先于家', () => {
+      expect(morningAnchor(withHome, '2026-10-02')?.stay).toBe(astra)
+      expect(nightAnchor(withHome, '2026-10-01')?.stay).toBe(astra)
+    })
+
+    it('两段住宿中间的空档夜不回落到家（红眼航班那一夜）', () => {
+      const a: Stay = { ...astra, to: { raw: '2026-10-02 09:00', date: '2026-10-02', minute: 540 } }
+      const b: Stay = { ...cabin, from: { raw: '2026-10-04 20:00', date: '2026-10-04', minute: 1200 }, to: { raw: '2026-10-05 09:00', date: '2026-10-05', minute: 540 } }
+      const gap: AnchorBase = { stays: [a, b], home, dates }
+      expect(nightAnchor(gap, '2026-10-02')).toBeNull()
+      expect(nightAnchor(gap, '2026-10-03')).toBeNull()
+      expect(morningAnchor(gap, '2026-10-03')).toBeNull()
+      expect(morningAnchor(gap, '2026-10-04')).toBeNull()
+    })
+
+    it('整趟没有住宿（从家出发的一日游）：每天早晚都是家', () => {
+      const dayTrip: AnchorBase = { stays: [], home, dates }
+      expect(morningAnchor(dayTrip, '2026-10-02')).toEqual({ ...atHome, expected: true })
+      expect(nightAnchor(dayTrip, '2026-10-02')).toEqual({ ...atHome, expected: true })
+    })
+
+    it('第一段住宿之前的晚上、最后一段之后的早上也认家 —— 与另一头对称（出发前一天在家、回来后多待一天）', () => {
+      const later: AnchorBase = { stays: [{ ...astra, from: { raw: '2026-10-02 16:00', date: '2026-10-02', minute: 960 } }], home, dates }
+      expect(nightAnchor(later, '2026-10-01')).toMatchObject(atHome)
+      expect(morningAnchor(later, '2026-10-04')).toMatchObject(atHome)
+    })
+
+    it('没写这段路要不要提醒：住处、行程第一天早上与最后一天晚上的家要；其余的家可写可不写（红眼航班那一夜人在天上）', () => {
+      expect(morningAnchor(withHome, '2026-10-02')?.expected).toBe(true)
+      expect(morningAnchor(withHome, '2026-10-01')?.expected).toBe(true)
+      expect(nightAnchor(withHome, '2026-10-04')?.expected).toBe(true)
+      const later: AnchorBase = { stays: [{ ...astra, from: { raw: '2026-10-02 16:00', date: '2026-10-02', minute: 960 } }], home, dates }
+      expect(nightAnchor(later, '2026-10-01')?.expected).toBe(false)
+      expect(morningAnchor(later, '2026-10-02')?.expected).toBe(false)
+      expect(morningAnchor(later, '2026-10-04')?.expected).toBe(false)
+      expect(nightAnchor(later, '2026-10-03')?.expected).toBe(false)
+    })
+
+    it('没写 home、也没有住宿：哪儿都不认', () => {
+      expect(morningAnchor({ stays: [], home: null, dates }, '2026-10-02')).toBeNull()
+      expect(nightAnchor({ stays: [], home: null, dates }, '2026-10-02')).toBeNull()
+    })
   })
 
-  it('换住处那天认新的那条', () => {
-    expect(stayOfMorning(stays, '2026-10-04')?.what).toBe('Ashford 木屋')
-  })
-
-  it('全部退完之后没有住处', () => {
-    expect(stayOfMorning(stays, '2026-10-05')).toBeNull()
-  })
-
-  it('没有住宿记录时返回 null', () => {
-    expect(stayOfMorning([], '2026-10-02')).toBeNull()
-  })
-
-  it('只比日期不比时刻 —— 凌晨退房也算你在那儿醒的', () => {
-    const redEye: Stay = {
-      ...astra,
-      to: { raw: '2026-10-03 04:00', date: '2026-10-03', minute: 240 },
-    }
-    expect(stayOfMorning([redEye], '2026-10-03')?.what).toBe('Astra Hotel')
+  it('atAnchor：按地点 id 比，没地点的起止点谁也不是', () => {
+    expect(atAnchor({ placeId: 'p-x' }, makeEvent({ id: 'e', title: 'x', placeId: 'p-x' }))).toBe(true)
+    expect(atAnchor({ placeId: 'p-x' }, makeEvent({ id: 'e', title: 'x', placeId: 'p-y' }))).toBe(false)
+    expect(atAnchor({ placeId: null }, makeEvent({ id: 'e', title: 'x', placeId: null }))).toBe(false)
   })
 })
 
@@ -265,6 +339,21 @@ describe('legsOf / adjacentLegs', () => {
     expect(ids(0)).toEqual(['open', 'ab'])
     expect(ids(1)).toEqual(['ab', undefined])
     expect(ids(2)).toEqual([undefined, undefined])
+  })
+
+  describe('收尾通勤（to_stay）', () => {
+    const closed = makeDay({ ...d, legs: [...d.legs, makeLeg({ id: 'close', afterEventId: 'c' })] })
+
+    it('挂在最后一个事件上的那段单独拿出来，不进 after', () => {
+      const { closing, after } = legsOf(closed)
+      expect(closing?.id).toBe('close')
+      expect([...after.keys()]).toEqual(['a'])
+    })
+
+    it('最后一个事件出去的是收尾通勤；插到末尾的位置进来的也是它（末卡一换它就不再是收尾）', () => {
+      expect(adjacentLegs(closed, 2).outgoing?.id).toBe('close')
+      expect(adjacentLegs(closed, 3).incoming?.id).toBe('close')
+    })
   })
 })
 

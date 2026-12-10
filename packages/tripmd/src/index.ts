@@ -76,3 +76,4 @@ export { isAbsoluteUrl, parseSpace, spaceAssets, type SpaceParseResult } from '.
 
 // 公开版
 export { publicNotices, publicPlan } from './public.ts'
+export { isPrivatePlace } from './sanitize.ts'

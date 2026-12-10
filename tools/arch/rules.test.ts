@@ -57,12 +57,6 @@ const LOCKS: Lock[] = [
     home: ['packages/tripmd/src/values.ts'],
   },
   {
-    rule: '民宿算不算私密只判一处',
-    pattern: /category\s*[!=]==?\s*['"]homestay['"]|['"]homestay['"]\s*\]\s*\.includes/,
-    scope: ALL_CODE,
-    home: ['packages/tripmd/src/sanitize.ts'],
-  },
-  {
     rule: '公开版的整条链只在 publicPlan 里组装（sanitize 只在那里被调用）',
     pattern: /\bsanitize\(/,
     scope: ALL_CODE,
@@ -351,8 +345,15 @@ const LOCKS: Lock[] = [
     home: ['packages/tripmd/src/resolve.ts'],
   },
   {
-    rule: '哪些地点私密（公开版模糊、抹字段）只在 isPrivatePlace 判',
-    pattern: /[!=]==\s*'homestay'|'homestay'\s*[!=]==/,
+    // 只锁住宿日期与「当天」的比较；calendar-grid 那种算日历范围的比较是另一回事
+    rule: '一天从哪儿出门、晚上回哪儿（住宿区间或行程的家）只在 morningAnchor / nightAnchor 判',
+    pattern: /\.(from|to)\.date\s*[<>]=?\s*date\b|\bdate\s*[<>]=?\s*\w+\.(from|to)\.date/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/resolve.ts'],
+  },
+  {
+    rule: '哪些地点私密（公开版模糊、抹字段）、坐标留几位小数只在 publicDecimals 判',
+    pattern: /[!=]==\s*['"]homestay['"]|['"]homestay['"]\s*[!=]==|['"]homestay['"]\s*\]\s*\.includes/,
     scope: ALL_CODE,
     home: ['packages/tripmd/src/sanitize.ts'],
   },

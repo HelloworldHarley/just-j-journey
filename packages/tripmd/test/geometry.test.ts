@@ -83,6 +83,12 @@ describe('routableLegs', () => {
     expect(new Set(needs.map((n) => n.key)).size).toBe(1) // 但键相同，请求前去重
   })
 
+  it('一端是家的段不算路线 —— 家的坐标不发给 ORS', () => {
+    const home = makePlace({ id: 'h', coord: [-122.2, 47.7], category: 'home' })
+    const t = trip([day([leg('h', 'a'), leg('a', 'b'), leg('b', 'h')])], [...places, home])
+    expect(routableLegs(t).map((n) => n.key)).toEqual(['drive|a|b'])
+  })
+
   it('步行与自驾是两条不同的路 —— mode 进键', () => {
     const t = trip([day([leg('a', 'b', 'walk'), leg('a', 'b', 'drive')])], places)
     expect(routableLegs(t).map((n) => n.key)).toEqual(['walk|a|b', 'drive|a|b'])

@@ -4,7 +4,7 @@ import type { Place, TripEvent } from '@jjj/schema'
 import { timeLabel } from '@jjj/tripmd'
 import { MapLinkButton } from '../../components/MapLinkButton.tsx'
 import { dayLabel } from '../../lib/format.ts'
-import type { DayStop } from '../../lib/map-scene.ts'
+import { originNote, type DayStop } from '../../lib/map-scene.ts'
 
 /**
  * 点 pin 后的底部小卡。
@@ -177,10 +177,10 @@ export function PlaceCard({
           </button>
         </div>
 
-        {/* 开场站没有事件可列 —— 说清它为什么在这儿，否则是一张空卡 */}
+        {/* 开场 / 收尾站没有事件可列 —— 说清它为什么在这儿，否则是一张空卡 */}
         <div className="mt-1 text-[11.5px] text-graphite">
           {dayLabel(dayIndex)} · 第 {stop.seq} 站
-          {stop.origin === 'stay' && ' · 今天从这里出发'}
+          {originNote(stop.origin) && ` · ${originNote(stop.origin)}`}
         </div>
 
         {events.length > 0 && (

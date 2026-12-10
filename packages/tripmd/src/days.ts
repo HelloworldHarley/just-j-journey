@@ -1,5 +1,5 @@
-import { BOOKING_STATUSES, type Day, type Leg, type Stay, type TripEvent } from '@jjj/schema'
-import { suggest } from './diagnostics.ts'
+import { BOOKING_STATUSES, type Day, type Leg, type TripEvent } from '@jjj/schema'
+import { suggest, type DiagnosticBag } from './diagnostics.ts'
 import {
   clock,
   display,
@@ -16,13 +16,14 @@ import {
   text,
   timeSpec,
   type Fields,
+  type Located,
   type RecordSpec,
   type Values,
 } from './read.ts'
 import { costOf, type ParseCtx, type PlaceResolver } from './blocks.ts'
 import { splitBody, type RawDay } from './sections.ts'
 import { bookingConflict } from './event.ts'
-import { opensAtStay, stayOfMorning } from './resolve.ts'
+import { atAnchor, morningAnchor, nightAnchor, type AnchorBase, type DayAnchor } from './resolve.ts'
 import { addDays, daysBetween, derivedEventIds, isIsoDate, legIdOf, weekdayOf } from './values.ts'
 import { BOOKING_STATUS, CATEGORY, FLAG, TRANSPORT_MODE } from './vocab.ts'
 
@@ -70,8 +71,8 @@ const BOOKING = {
   },
 } satisfies RecordSpec<Fields>
 
-/** 通勤记录（`to_next` / `from_stay`）两处形状完全相同，连诊断都该一模一样 —— 只有块名不同 */
-function flowSpec(block: 'to_next' | 'from_stay') {
+/** 通勤记录（`to_next` / `from_stay` / `to_stay`）形状完全相同，连诊断都该一模一样 —— 只有块名不同 */
+function flowSpec(block: 'to_next' | 'from_stay' | 'to_stay') {
   return {
     block,
     fields: {
@@ -84,7 +85,6 @@ function flowSpec(block: 'to_next' | 'from_stay') {
   } satisfies RecordSpec<Fields>
 }
 const TO_NEXT = flowSpec('to_next')
-const FROM_STAY = flowSpec('from_stay')
 type Flow = Values<typeof TO_NEXT.fields>
 
 const DAY = {
@@ -94,6 +94,7 @@ const DAY = {
     sunrise: { read: clock, level: 'warning' },
     sunset: { read: clock, level: 'warning' },
     from_stay: { read: nested, aliases: ['fromStay'] },
+    to_stay: { read: nested, aliases: ['toStay'] },
   },
   retired: {
     lodging: ['`trip-day` 的 `lodging` 已不再使用', '改写进顶层 `trip-stays` 块：一次写清 from/to，不用每天重复'],
@@ -118,7 +119,14 @@ export interface DayFlow {
   /** 写了 to_next 的事件下标 → 该事件的行号 */
   toNext: Map<number, number>
   /** 开场通勤的素材：当天该在哪儿醒来、作者写没写 `from_stay` */
-  opening: { stay: Stay | null; declared: boolean }
+  opening: DayEdge
+  /** 收尾通勤的素材：当晚该回哪儿、作者写没写 `to_stay` */
+  closing: DayEdge
+}
+
+export interface DayEdge {
+  anchor: DayAnchor | null
+  declared: boolean
 }
 
 export interface BuiltDays {
@@ -131,13 +139,13 @@ export interface DayContext {
   dates: { start: string; end: string }
   resolvePlaceRef: PlaceResolver
   detailNames: Map<string, string>
-  /** 住宿区间 —— 开场通勤的起点从这里认领 */
-  stays: Stay[]
+  /** 住宿区间与行程的家 —— 开场 / 收尾通勤的起止点从这里认领 */
+  base: AnchorBase
 }
 
 export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): BuiltDays {
   const { bag } = ctx
-  const { resolvePlaceRef, detailNames, stays } = front
+  const { resolvePlaceRef, detailNames, base } = front
   const { start, end } = front.dates
   const days: Day[] = []
   const flows: DayFlow[] = []
@@ -281,39 +289,10 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
       }
     })
 
-    // ── 开场通勤：昨晚住处 → 今天第一站。它排在所有 to_next 之前 ──
-    const stay = stayOfMorning(stays, date)
-    const fromStay = oneRecord(bag, dv.from_stay, `Day ${rd.index} 的 \`from_stay\` `)
-    if (fromStay) {
-      const flow = readRecord(bag, fromStay.at, fromStay.rec, FROM_STAY, `Day ${rd.index} 的 from_stay`)
-      const line = fromStay.at.line
-      const first = events[0]
-      if (!first) {
-        bag.warn(line, `Day ${rd.index} 没有任何事件，\`from_stay\` 没有去处`, '删掉 from_stay，或补上事件')
-      } else if (!stay) {
-        bag.error(
-          line,
-          `Day ${rd.index} 写了 \`from_stay\`，但当天早上没有住宿区间覆盖`,
-          '落地当天本来就不从住处出发；否则检查 `trip-stays` 的 from/to 是否漏了这一晚',
-        )
-      } else if (opensAtStay(stay, first)) {
-        bag.error(
-          line,
-          `Day ${rd.index} 的第一个事件「${first.title}」就在住处「${stay.what}」`,
-          '这段路不存在，删掉 `from_stay`',
-        )
-      } else if (flow.mode) {
-        legs.push({
-          id: legIdOf(rd.index, `stay|${first.id}`),
-          afterEventId: null,
-          from: stay.placeId,
-          to: first.placeId,
-          mode: flow.mode,
-          ...flowValues(flow),
-          geometry: null,
-        })
-      }
-    }
+    // ── 开场通勤：昨晚住处（或家）→ 今天第一站。它排在所有 to_next 之前 ──
+    const day = { index: rd.index, date, events }
+    const opening = edgeFlow(bag, 'from_stay', dv.from_stay, day, base)
+    if (opening.leg) legs.push(opening.leg)
 
     for (const p of pending) {
       const from = events[p.evIndex]
@@ -323,7 +302,7 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
         bag.warn(
           p.line,
           `Day ${rd.index}：「${from.title}」是当天最后一个事件，它的 \`to_next\` 没有去处`,
-          '删掉 to_next，或补上下一个事件',
+          '删掉 to_next，或补上下一个事件；回住处的那段写成 trip-day 的 `to_stay`',
         )
         continue
       }
@@ -339,6 +318,10 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
         geometry: null,
       })
     }
+
+    // ── 收尾通勤：最后一站 → 当晚住处（或家）。挂在最后一个事件上 ──
+    const closing = edgeFlow(bag, 'to_stay', dv.to_stay, day, base)
+    if (closing.leg) legs.push(closing.leg)
 
     days.push({
       index: rd.index,
@@ -360,9 +343,66 @@ export function buildDays(ctx: ParseCtx, rawDays: RawDay[], front: DayContext): 
       eventLines,
       legs,
       toNext: new Map(pending.map((p) => [p.evIndex, p.line])),
-      opening: { stay, declared: fromStay !== null },
+      opening: { anchor: opening.anchor, declared: opening.declared },
+      closing: { anchor: closing.anchor, declared: closing.declared },
     })
   })
 
   return { days, flows }
+}
+
+// ── 开场 / 收尾通勤 ─────────────────────────────────────────────
+
+/**
+ * `from_stay` 与 `to_stay` 只差方向与措辞：一端认领当天的起止点（`morningAnchor` / `nightAnchor`），
+ * 另一端是首 / 末事件。终点不写，避免作者手抄住处名抄错
+ */
+const EDGES = {
+  from_stay: {
+    spec: flowSpec('from_stay'),
+    anchorOf: morningAnchor,
+    endOf: (events: readonly TripEvent[]) => events[0],
+    ends: (anchor: DayAnchor, ev: TripEvent) => ({ key: `stay|${ev.id}`, afterEventId: null, from: anchor.placeId, to: ev.placeId }),
+    say: { ev: '第一个', when: '当天早上', away: '落地当天本来就不从住处出发', home: '从家出发', none: '去处' },
+  },
+  to_stay: {
+    spec: flowSpec('to_stay'),
+    anchorOf: nightAnchor,
+    endOf: (events: readonly TripEvent[]) => events.at(-1),
+    ends: (anchor: DayAnchor, ev: TripEvent) => ({ key: `${ev.id}|stay`, afterEventId: ev.id, from: ev.placeId, to: anchor.placeId }),
+    say: { ev: '最后一个', when: '当晚', away: '离开当天本来就不回住处', home: '回家', none: '来处' },
+  },
+}
+
+function edgeFlow(
+  bag: DiagnosticBag,
+  key: keyof typeof EDGES,
+  raw: Located | undefined,
+  day: { index: number; date: string; events: readonly TripEvent[] },
+  base: AnchorBase,
+): DayEdge & { leg: Leg | null } {
+  const e = EDGES[key]
+  const anchor = e.anchorOf(base, day.date)
+  const found = oneRecord(bag, raw, `Day ${day.index} 的 \`${key}\` `)
+  if (!found) return { anchor, declared: false, leg: null }
+  const flow = readRecord(bag, found.at, found.rec, e.spec, `Day ${day.index} 的 ${key}`)
+  const line = found.at.line
+  const ev = e.endOf(day.events)
+  if (!ev) {
+    bag.warn(line, `Day ${day.index} 没有任何事件，\`${key}\` 没有${e.say.none}`, `删掉 ${key}，或补上事件`)
+  } else if (!anchor) {
+    // 写了家还认不到，只剩两段住宿之间的空档这一种 —— 再叫人去写 home 就是误导
+    const fix = base.home ? '两段住宿之间的空档不回落到家' : `或在 frontmatter 写 \`home:\`（${e.say.home}）`
+    bag.error(
+      line,
+      `Day ${day.index} 写了 \`${key}\`，但${e.say.when}没有住宿区间覆盖`,
+      `${e.say.away}；否则检查 \`trip-stays\` 的 from/to 是否漏了这一晚 —— ${fix}`,
+    )
+  } else if (atAnchor(anchor, ev)) {
+    bag.error(line, `Day ${day.index} 的${e.say.ev}事件「${ev.title}」就在住处「${anchor.name}」`, `这段路不存在，删掉 \`${key}\``)
+  } else if (flow.mode) {
+    const { key: leg, ...ends } = e.ends(anchor, ev)
+    return { anchor, declared: true, leg: { id: legIdOf(day.index, leg), ...ends, mode: flow.mode, ...flowValues(flow), geometry: null } }
+  }
+  return { anchor, declared: true, leg: null }
 }

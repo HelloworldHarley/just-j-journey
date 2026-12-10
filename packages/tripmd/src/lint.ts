@@ -2,7 +2,7 @@ import type { Place, Trip } from '@jjj/schema'
 import { DiagnosticBag } from './diagnostics.ts'
 import type { DayFlow } from './days.ts'
 import { eventGap, isAllDay, isPoint } from './event.ts'
-import { legsOf, opensAtStay } from './resolve.ts'
+import { atAnchor, isHome, legsOf } from './resolve.ts'
 import { formatLatLng, placeKey } from './values.ts'
 
 /**
@@ -20,8 +20,8 @@ import { formatLatLng, placeKey } from './values.ts'
  */
 export function lintDayFlow(bag: DiagnosticBag, flows: DayFlow[]): void {
   for (const flow of flows) {
-    const { events, legs, toNext } = flow
-    const { after } = legsOf({ legs })
+    const { events, toNext } = flow
+    const { after } = legsOf(flow)
     for (let i = 1; i < events.length; i++) {
       const prev = events[i - 1]!
       const cur = events[i]!
@@ -61,25 +61,53 @@ export function lintDayFlow(bag: DiagnosticBag, flows: DayFlow[]): void {
   }
 }
 
+/** frontmatter 的 `home` 指向的地点不是住宅类别 —— 公开版靠类别认出私人住址（isPrivatePlace），类别不对就按商业地址原样发出去 */
+export function lintHome(bag: DiagnosticBag, place: Place, line: number): void {
+  if (isHome(place)) return
+  bag.warn(
+    line,
+    `frontmatter 的 \`home\` 指向「${place.name}」，它的类别不是 home`,
+    '把地点表里它的 `category` 改成 `home` —— 公开版靠类别认出私人住址',
+  )
+}
+
 /**
  * 少了开场那一段路：当天在住处醒来，第一个事件却在别处，也没写 `from_stay`。
  *
  * 这是「静默丢数据」的一种 —— 一天凭空从半路开始，列表和地图都看不出
  * 你是怎么到那儿的。作者自己极难发现，因为缺的东西本来就不在纸上。
  *
- * 该不该有全从 `trip-stays` 推（见 `stayOfMorning`）：落地当天没有住宿区间覆盖，
- * 首个事件就在住处的日子也不需要 —— 例外不用作者手工标，所以这条警告不会误伤。
+ * 该不该有全从 `trip-stays` 与 frontmatter 的 `home` 推（见 `morningAnchor` 与它的 `expected`）：落地当天没有住宿区间覆盖
+ * （也没写家）、红眼航班落地那天早上，首个事件就在住处的日子也不需要 —— 例外不用作者手工标，所以这条警告不会误伤。
  */
 export function lintDayOpening(bag: DiagnosticBag, flows: DayFlow[]): void {
   for (const flow of flows) {
-    const { stay, declared } = flow.opening
+    const { anchor, declared } = flow.opening
     const first = flow.events[0]
-    if (declared || !stay || !first) continue
-    if (opensAtStay(stay, first)) continue
+    if (declared || !anchor?.expected || !first) continue
+    if (atAnchor(anchor, first)) continue
     bag.warn(
       flow.line,
-      `Day ${flow.index} 在「${stay.what}」醒来，第一个事件却是「${first.title}」—— 中间这段路没有交代`,
+      `Day ${flow.index} 在「${anchor.name}」醒来，第一个事件却是「${first.title}」—— 中间这段路没有交代`,
       '在 ```trip-day 里加 `from_stay: {mode: walk, minutes: 20}`（起点自动认领当晚住处）',
+    )
+  }
+}
+
+/**
+ * 少了收尾那一段路：当晚回住处（或家），最后一个事件却在别处，也没写 `to_stay`。与 `lintDayOpening` 对称；
+ * 该不该有从 `nightAnchor` 与它的 `expected` 推（离开当天、红眼航班那一夜不提醒）。最后一站没写地点就不管 —— 不知道从哪儿回
+ */
+export function lintDayClosing(bag: DiagnosticBag, flows: DayFlow[]): void {
+  for (const flow of flows) {
+    const { anchor, declared } = flow.closing
+    const last = flow.events.at(-1)
+    if (declared || !anchor?.expected || !last || last.placeId === null) continue
+    if (atAnchor(anchor, last)) continue
+    bag.warn(
+      flow.line,
+      `Day ${flow.index} 晚上回「${anchor.name}」，最后一个事件「${last.title}」在别处 —— 中间这段路没有交代`,
+      '在 ```trip-day 里加 `to_stay: {mode: drive, minutes: 30}`（终点自动认领当晚住处）',
     )
   }
 }
@@ -151,12 +179,14 @@ function kmApart(a: readonly [number, number], b: readonly [number, number]): nu
  *
  * 按「团」而不是按单个点判：两个点犯了同样的错会互为邻居，只看最近邻就放过了它们；
  * 也不按全体中位数判：两座城市各占一半的行程（东京两处 + 檀香山两处）会被整半边报错。
- * 怎么改都落不进主体的：单独一个点只提醒（可能真是远处的一站），成团的是另一座城市，不报
+ * 怎么改都落不进主体的：单独一个点只提醒（可能真是远处的一站），成团的是另一座城市，不报。
+ * 行程的家（frontmatter `home`）不提醒 —— 远途从家出发，家本来就在两千公里外；手误照报
  */
 export function checkCoordOutliers(
   bag: DiagnosticBag,
   places: Place[],
   lines: Map<string, number>,
+  homeId: string | null = null,
 ): void {
   const withCoord = places.filter((p): p is Located => p.coord !== null)
   // 两个点分不出谁错了
@@ -199,7 +229,7 @@ export function checkCoordOutliers(
       const message = `地点 "${p.name}" 的坐标 ${formatLatLng(p.coord)} 离其余地点都很远`
       if (fix) {
         bag.error(line, message, fix.hint(p.coord))
-      } else {
+      } else if (p.id !== homeId) {
         const closest = withCoord.filter((o) => o !== p).reduce((a, b) => (degreesApart(p.coord, b.coord) < degreesApart(p.coord, a.coord) ? b : a))
         const km = Math.round(kmApart(p.coord, closest.coord))
         bag.warn(line, message, `最近的「${closest.name}」也在约 ${km} km 外；确实要去那么远的话忽略此条`)
