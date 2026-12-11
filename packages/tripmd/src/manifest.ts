@@ -13,14 +13,15 @@ export interface Manifest {
   trips: ManifestEntry[]
 }
 
-/** `_` 前缀目录是仓库自带的 dev-only 样本（_example / _demo / _broken）：不入册，不进任何构建产物，公开版也不收 */
+/** `_` 前缀目录是仓库自带的 dev-only 样本（_example / _broken）：不入册，不进任何构建产物，公开版也不收 */
 export function isFixtureId(id: string): boolean {
   return id.startsWith('_')
 }
 
 /**
  * 示范目录各自的用处 —— 上不上完整版 dev 首页、data:check 怎么判，只在这里定：
- *   _demo      全要素演示，改界面时拿它看效果 → 上 dev 首页
+ *   _demo      上 dev 首页的示范。全要素演示已改名 demo-japan-2026-11、随演示站公开（本身就入册），
+ *              仓库里眼下没有 _demo 目录；这一行和 devHome 机制按 Harley 2026-12-10 暂时保留
  *   _example   TripMD 最小示例，给文档用；直链照样能开
  *   _broken    故意写坏的负向样本 → data:check 要求它解析失败，诊断逐条锁在 regressions.test.ts
  */

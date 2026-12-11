@@ -2,7 +2,7 @@ import type { Trip } from '@jjj/schema'
 import { formatDiagnostics, type Diagnostic } from './diagnostics.ts'
 import { filterGeometry, type GeometryDoc } from './geometry.ts'
 import { planLabel } from './layout.ts'
-import { findLeaks, type Leak } from './leaks.ts'
+import { findLeaks, secretMatcher, type Leak } from './leaks.ts'
 import { parse } from './parse.ts'
 import { hideReminders, sanitize } from './sanitize.ts'
 import { serialize } from './serialize.ts'
@@ -26,6 +26,8 @@ export interface PublicPlan {
   warnings: Leak[]
   /** 可能忘了写 hide 的地方，不拦截 */
   reminders: string[]
+  /** 一段文字提没提到这次抹掉的值（和泄漏扫描同一套比法）—— 演示版靠它整段删正文 */
+  mentions: (text: string) => boolean
   /** 用公开版 trip 过滤后的路网缓存（民宿 id 派生自门牌、记录里存着精确坐标，不能原样拷）；没给或一条不剩为 null */
   geometry: GeometryDoc | null
   /** 不能发的原因；null = 可以发 */
@@ -46,6 +48,7 @@ export function publicPlan(source: Trip, opts: { geometry?: unknown; label?: str
     fatal,
     warnings: leaks.filter((l) => !l.fatal),
     reminders: hideReminders(source),
+    mentions: secretMatcher(secrets),
     geometry: trip && opts.geometry !== undefined ? filterGeometry(trip, opts.geometry) : null,
     problem: !trip
       ? `${label} 抹除后解析不过：\n${formatDiagnostics(planLabel(label), diagnostics)}`

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Trip } from '@jjj/schema'
 import { parse } from '../src/parse.ts'
 import { applyPatch } from '../src/patch.ts'
-import { legsOf } from '../src/resolve.ts'
+import { homeLegs, legsOf } from '../src/resolve.ts'
 import { serialize } from '../src/serialize.ts'
 
 /**
@@ -348,5 +348,59 @@ describe('住宿之外的早晚：都能认家，只有行程首尾那一早一�
     expect(err?.message).toContain('Day 2 写了 `to_stay`，但当晚没有住宿区间覆盖')
     expect(err?.hint).not.toContain('frontmatter')
     expect(err?.hint).toContain('空档')
+  })
+})
+
+describe('homeLegs：家那段，哪些是远途（离家过夜）', () => {
+  /** 早上从家出门、晚上回家，中间逛一趟市场 */
+  const roundTrip = dayBlock('from_stay: {mode: drive, minutes: 30}', 'to_stay: {mode: drive, minutes: 30}') + event('旧码头市场', '09:00–11:00', 'place: 旧码头市场')
+  /** 末日：退房、去机场，飞回家 */
+  const flyHome =
+    dayBlock('to_stay: {mode: flight, minutes: 240}') +
+    event('退房', '"09:00"', 'place: 海湾酒店\nto_next: {mode: drive, minutes: 40}') +
+    event('起飞', '"12:00"', 'place: 示例机场')
+
+  it('出门当晚住酒店：出门段是远途', () => {
+    const t = ok(plan({ days: [day1, day2] }))
+    expect(homeLegs(t, t.days[0]!)).toEqual([{ leg: legsOf(t.days[0]!).opening, away: true }])
+  })
+
+  it('开车出远门也是远途 —— 不看交通方式', () => {
+    const t = ok(plan({ days: [day1.replace('mode: flight, minutes: 300', 'mode: drive, minutes: 300'), day2] }))
+    expect(homeLegs(t, t.days[0]!)).toEqual([{ leg: legsOf(t.days[0]!).opening, away: true }])
+  })
+
+  it('最后一天前一晚住酒店、晚上回家：回家段是远途', () => {
+    const t = ok(plan({ days: [day1, day2, flyHome] }))
+    expect(homeLegs(t, t.days[2]!)).toEqual([{ leg: legsOf(t.days[2]!).closing, away: true }])
+  })
+
+  it('住宿就是家：出门、回家都不是远途', () => {
+    const atHome = `- what: 家
+  from: "2026-10-01 20:00"
+  to: "2026-10-03 09:00"`
+    const t = ok(plan({ stays: atHome, days: [roundTrip, roundTrip, roundTrip] }))
+    for (const day of t.days) {
+      const { opening, closing } = legsOf(day)
+      expect(homeLegs(t, day)).toEqual([
+        { leg: opening, away: false },
+        { leg: closing, away: false },
+      ])
+    }
+  })
+
+  it('整趟没有住宿的一日游：家那两段都不是远途', () => {
+    const t = ok(plan({ stays: '', days: [roundTrip] }))
+    expect(homeLegs(t, t.days[0]!).map((h) => h.away)).toEqual([false, false])
+  })
+
+  it('从酒店出门的开场段不是家那段', () => {
+    const t = ok(plan({ days: [day1, day2] }))
+    expect(homeLegs(t, t.days[1]!)).toEqual([])
+  })
+
+  it('没写 home 的行程：一段都没有', () => {
+    const t = ok(plan({ home: null, days: [event('入住', '"16:00"', 'place: 海湾酒店'), day2] }))
+    expect(t.days.map((d) => homeLegs(t, d))).toEqual([[], []])
   })
 })

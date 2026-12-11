@@ -240,6 +240,15 @@ function fields(trip: Trip): { strings: Field[]; coords: { coord: [number, numbe
   return { strings, coords }
 }
 
+/** 一段文字提没提到黑名单里的值 —— 和 findLeaks 同一套比法，不分致命与提醒；演示版据此整段删正文（showcase:refresh） */
+export function secretMatcher(secrets: readonly Secret[]): (text: string) => boolean {
+  const list = needles(secrets)
+  return (text) => {
+    const form = scanForm(text)
+    return list.some((n) => hit(form, n))
+  }
+}
+
 export function findLeaks(publicTrip: Trip, secrets: readonly Secret[]): Leak[] {
   const list = needles(secrets)
   const { strings, coords } = fields(publicTrip)

@@ -61,7 +61,7 @@ export interface DayPath {
  * - **开场站**：当天的开场通勤（昨晚住处 → 第一站，见 tripmd 的 legsOf）
  *   把住处顶成当天第 1 站，其余序号顺延。它没有事件 —— 从酒店出门不是一项安排；
  * - **收尾**：收尾通勤（最后一站 → 当晚住处）回到 1 号站就连回去（loop），否则住处成为最后一站；
- * - 无坐标的地点跳过，**不断链**（前后两站直接相连）；
+ * - 无坐标的地点跳过，**不断链**（前后两站直接相连）；`unpinned` 里的地点（设置「家」选了隐藏）同样当作没有坐标；
  * - 同一地点**连续**出现（酒店放行李 → 酒店晚餐）合并为一站，eventIds 追加 ——
  *   否则同一坐标叠两枚序号 pin；
  * - **非连续**重复（早上出发、晚上回酒店）保留为新站：折返是真实动线。
@@ -69,8 +69,8 @@ export interface DayPath {
  * 内部按「站 + 从这一站出发的那条 leg」配对推进，不在成段时回查 ——
  * 开场站根本没有事件 id 可查，回查这条路走不通。
  */
-export function dayPaths(trip: Trip): DayPath[] {
-  const places = new Map(trip.places.map((p) => [p.id, p]))
+export function dayPaths(trip: Trip, unpinned: ReadonlySet<string> = new Set()): DayPath[] {
+  const places = new Map(trip.places.map((p) => [p.id, unpinned.has(p.id) ? { ...p, coord: null } : p]))
   return trip.days.map((day) => {
     const { opening, closing, after } = legsOf(day)
     // 最后一个事件出去的是收尾段（legsOf 不把它放进 after）

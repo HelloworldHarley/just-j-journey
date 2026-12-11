@@ -32,6 +32,7 @@ import { Segmented, segChip } from '../../components/Segmented.tsx'
 import { Problem } from '../../components/States.tsx'
 import { VIEW_KEYS, useViewState } from '../../lib/settings.ts'
 import { PUBLIC_BUILD } from '../../lib/public.ts'
+import { useHomeView } from '../../lib/home-display.ts'
 import { useOpenInList } from '../../lib/nav.ts'
 import { dayLabel } from '../../lib/format.ts'
 import { MAP_COLORS } from '../../lib/colors.ts'
@@ -138,7 +139,9 @@ const MARKER_VARS = {
 
 export default function MapView({ trip }: { trip: Trip }) {
   const openInList = useOpenInList()
-  const paths = useMemo(() => dayPaths(trip), [trip])
+  // 设置「家」：收起的家那段不成站，选了隐藏时家这个地点也不画
+  const home = useHomeView(trip)
+  const paths = useMemo(() => dayPaths(home.trip, home.unpinned), [home])
   // 缺坐标清单是补数据的工作清单，公开版不挂这枚 chip —— 读者没有 plan.md 可补
   const missing = useMemo(() => (PUBLIC_BUILD ? [] : missingCoords(trip)), [trip])
   const places = useMemo(() => new Map(trip.places.map((p) => [p.id, p])), [trip])

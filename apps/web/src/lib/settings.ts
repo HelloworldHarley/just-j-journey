@@ -7,7 +7,7 @@ import { isRecord, json, peekStored, readStored, subscribeStored, useStored, wri
  * 用户偏好的唯一存取门面。
  *
  * 「视图状态」和「用户设置」是两回事，这个文件两样都管，但分开存：
- * 配色、外观、预算币种这类跨视图的长期偏好住在一个对象、一个键下（设置面板只跟它说话）；
+ * 配色、外观、预算币种、家的显示这类跨视图的长期偏好住在一个对象、一个键下（设置面板只跟它说话）；
  * 简/详、周/月、底图、租车底色这类跟着某个视图走的开关各占一个键，键名都在 VIEW_KEYS 里。
  * 怎么读写本地存储（校验、吞异常、跨标签页同步）是 storage.ts 的事，这里只定形状。
  *
@@ -22,6 +22,14 @@ export const PALETTE_TOKENS: readonly PaletteToken[] = [...GROUP_KEYS, ...ACCENT
 /** 外观：跟随系统 / 强制浅色 / 强制深色 */
 export type ThemeMode = 'system' | 'light' | 'dark'
 
+/**
+ * 家那段（从家出门、回家的通勤条）与地图上家的标点：显示 / 只藏远途（离家过夜那两段）/ 隐藏。
+ * 「家」只认行程 frontmatter 的 `home:`；远途怎么判见 tripmd 的 `homeLegs`，按设置收起见 home-display.ts。
+ * 只管显示，不起保密作用 —— 公开版里这几段照发（只留交通方式），谁都能切回「显示」
+ */
+export const HOME_DISPLAYS = ['show', 'far', 'hide'] as const
+export type HomeDisplay = (typeof HOME_DISPLAYS)[number]
+
 export interface Settings {
   /** 外观三态。system = 不写 data-theme，交给媒体查询 */
   theme: ThemeMode
@@ -32,12 +40,15 @@ export interface Settings {
    * 指定了就每份行程都按它统计，其余币种单列在「另有」—— 不换算
    */
   budgetCurrency: 'trip' | CurrencyCode
+  /** 家那段与家的标点怎么显示，见 HOME_DISPLAYS */
+  homeDisplay: HomeDisplay
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   palette: {},
   budgetCurrency: 'trip',
+  homeDisplay: 'show',
 }
 
 const THEMES: readonly unknown[] = ['system', 'light', 'dark'] satisfies ThemeMode[]
@@ -56,6 +67,7 @@ export function coerceSettings(raw: unknown): Settings {
     theme: THEMES.includes(r.theme) ? (r.theme as ThemeMode) : DEFAULT_SETTINGS.theme,
     palette: Object.fromEntries(PALETTE_TOKENS.flatMap((t) => (isColor(palette[t]) ? [[t, palette[t]]] : []))),
     budgetCurrency: isCurrencyCode(r.budgetCurrency) ? r.budgetCurrency : DEFAULT_SETTINGS.budgetCurrency,
+    homeDisplay: HOME_DISPLAYS.find((m) => m === r.homeDisplay) ?? DEFAULT_SETTINGS.homeDisplay,
   }
 }
 

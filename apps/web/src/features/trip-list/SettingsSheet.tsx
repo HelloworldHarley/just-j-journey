@@ -11,7 +11,7 @@ import {
   setPaletteColor,
   type PaletteRow,
 } from '../../lib/palette.ts'
-import { updateSettings, useSettings, type ThemeMode } from '../../lib/settings.ts'
+import { HOME_DISPLAYS, updateSettings, useSettings, type HomeDisplay, type ThemeMode } from '../../lib/settings.ts'
 import type { PaletteToken } from '../../lib/colors.ts'
 import { Sheet } from './Sheet.tsx'
 
@@ -27,6 +27,9 @@ const THEME_OPTIONS: { key: ThemeMode; label: string; Icon: typeof Sun }[] = [
   { key: 'light', label: '浅色', Icon: Sun },
   { key: 'dark', label: '深色', Icon: Moon },
 ]
+
+/** 设置「家」的三档；口径见 settings.ts 的 HOME_DISPLAYS */
+const HOME_LABELS: Record<HomeDisplay, string> = { show: '显示', far: '只藏远途', hide: '隐藏' }
 
 /** 行程色一组、界面语义色一组，中间留呼吸缝；行的标签与说明在 palette.ts 从族表生成 */
 const ALL_ROWS = [...PALETTE_ROWS.kinds, ...PALETTE_ROWS.semantic]
@@ -275,6 +278,30 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
             className="pointer-events-none absolute h-0 w-0 opacity-0"
           />
         </div>
+      </Section>
+
+      {/* 家：从家出门、回家那段与地图上家的标点。只管显示，公开版照发 */}
+      <Section title="家">
+        <div role="radiogroup" aria-label="家" className="flex gap-1 rounded-xl bg-sunken p-1">
+          {HOME_DISPLAYS.map((key) => {
+            const active = settings.homeDisplay === key
+            return (
+              <button
+                key={key}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => updateSettings({ homeDisplay: key })}
+                className={`flex-1 rounded-[10px] py-2 text-[12px] ${segItem(active)}`}
+              >
+                {HOME_LABELS[key]}
+              </button>
+            )
+          })}
+        </div>
+        <p className="mt-2 px-1 text-[11.5px] leading-relaxed text-graphite">
+          从家出发、回家的通勤条，和地图上家的标点。只藏远途：只藏当晚不回家的出门段，和前一晚不在家的回家段
+        </p>
       </Section>
 
       {/* 预算主币种（D2）：别的币种单列在「另有」，不换算 —— 汇率留给编辑模式 */}

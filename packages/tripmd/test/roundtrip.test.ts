@@ -14,7 +14,7 @@ import { serialize } from '../src/serialize.ts'
  * 注意锁的是语义（Trip 对象深等），不是字节：注释、排版、区块顺序允许丢。
  */
 
-const FIXTURES = [SHOWCASE_ID, '_example', '_demo'] as const
+const FIXTURES = [SHOWCASE_ID, '_example', 'demo-japan-2026-11'] as const
 
 const load = (dir: string) =>
   readFileSync(join(__dirname, '../../../apps/web/public/data', dir, 'plan.md'), 'utf8')

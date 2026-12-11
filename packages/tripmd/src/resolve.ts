@@ -81,6 +81,52 @@ export function atAnchor(anchor: Pick<DayAnchor, 'placeId'>, ev: Pick<TripEvent,
   return anchor.placeId !== null && anchor.placeId === ev.placeId
 }
 
+/**
+ * 一天的开场 / 收尾那段，连同它落在的起止点（`anchor`：开场段是早上，收尾段是当晚）
+ * 和同一天另一头的起止点（`other`：开场段是当晚，收尾段是早上）。
+ * 公开版按 `anchor` 认私密那一端，`homeLegs` 按两头认远途
+ */
+export interface EdgeLeg {
+  leg: Leg
+  anchor: DayAnchor
+  other: DayAnchor | null
+}
+
+export function edgeLegs(trip: Trip, day: Day): EdgeLeg[] {
+  const base = anchorBase(trip)
+  const { opening, closing } = legsOf(day)
+  const morning = morningAnchor(base, day.date)
+  const night = nightAnchor(base, day.date)
+  const out: EdgeLeg[] = []
+  if (opening && morning) out.push({ leg: opening, anchor: morning, other: night })
+  if (closing && night) out.push({ leg: closing, anchor: night, other: morning })
+  return out
+}
+
+/** 家那段：一头落在行程的家（`home:`）的开场 / 收尾段。away = 远途 */
+export interface HomeLeg {
+  leg: Leg
+  away: boolean
+}
+
+/**
+ * 一天里的家那段，以及哪些是远途。**远途 = 离家过夜**，不看交通方式 —— 开车、坐火车出远门一样算（Harley 2026-12-10）：
+ *
+ * - 出门段是远途 ⇔ 早上从家出门、当晚不住家；
+ * - 回家段是远途 ⇔ 晚上回家、这天早上不是从家出门。
+ *
+ * 住宿就是家（每天回家的本地行程）、整趟没有住宿的一日游，家那段都不是远途。
+ * 「家」只认 `home:` 那个地点 —— 朋友家、民宿不算。
+ * 已知局限：去程红眼那天人在天上，按日期当晚仍算家（`nightAnchor` 的对称规则），那天的出门段不算远途。
+ * 首页设置「家」的「只藏远途」只认这一份判断
+ */
+export function homeLegs(trip: Trip, day: Day): HomeLeg[] {
+  if (trip.home === null) return []
+  return edgeLegs(trip, day)
+    .filter((e) => e.anchor.placeId === trip.home)
+    .map((e) => ({ leg: e.leg, away: e.other?.placeId !== trip.home }))
+}
+
 /** 住几晚、租几天：按日历日数，同一天进出也算 1 —— 卡片上「共 N 晚」「共 N 天」 */
 export function nightsOf(r: Pick<Stay | Rental, 'from' | 'to'>): number {
   return Math.max(1, daysBetween(r.from.date, r.to.date))

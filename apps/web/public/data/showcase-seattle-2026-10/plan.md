@@ -8,6 +8,7 @@ start: 2026-10-01
 end: 2026-10-05
 travelers: 2
 currency: USD
+home: 家
 visibility: public
 ---
 
@@ -63,6 +64,8 @@ visibility: public
 ## 地点表
 
 ```trip-places
+- name: 家
+  category: home
 - name: SEA 机场
   en: Seattle-Tacoma International Airport
   coord: 47.4435, -122.2961
@@ -204,6 +207,7 @@ visibility: public
 theme: 双城落地汇合，提车南下雪山脚
 sunrise: "07:07"
 sunset: "18:52"
+from_stay: {mode: flight}
 ```
 
 时差日，也是搬运日。今天的主线只有一条：汇合、补给、进山 —— 木屋和早睡是给明天 8 点出门存的本钱。
@@ -809,6 +813,7 @@ notes:
 theme: 清晨还车，各自起飞
 sunrise: "07:13"
 sunset: "18:44"
+to_stay: {mode: flight}
 ```
 
 **清晨的 I-5 站在你们这边** —— 全程 25 分钟，不赌高峰。还车点在轻轨站，还完车坐一站 Link 就是机场。
@@ -1023,8 +1028,6 @@ icon: 💰
 ```
 
 双人，不含机票。逐项金额看上方的自动统计，这里只放数字之外的判断。
-
-**机票已出票（不进下方统计）：** 我 SNA↔SEA 往返 $226.80（不含托运）；她 PVG↔SEA 两张单程共 $1,662.93，实付 46,185 点 + $1,201.08（各含 1 件托运）。
 
 **💡 已锁定的大项：木屋 $339.42 + 租车 $343.60。** AC 三晚目标走点数，现金再出三晚停车。统计里没出现的隐性支出：**充电约 $80**（四次超充，替代了油费）、餐饮日均 $130–160、冰爪 + 登山杖一次性装备 $60–100。
 

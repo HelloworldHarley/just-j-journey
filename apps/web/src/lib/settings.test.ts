@@ -33,6 +33,13 @@ describe('coerceSettings', () => {
     expect(coerceSettings({}).budgetCurrency).toBe('trip')
   })
 
+  it('家的显示只认三档，旧对象没有这一项、写坏了都回「显示」', () => {
+    expect(coerceSettings({ homeDisplay: 'far' }).homeDisplay).toBe('far')
+    expect(coerceSettings({ homeDisplay: 'hide' }).homeDisplay).toBe('hide')
+    expect(coerceSettings({ homeDisplay: 'all' }).homeDisplay).toBe('show')
+    expect(coerceSettings({ theme: 'dark' }).homeDisplay).toBe('show')
+  })
+
   it('不认识的键不混进设置对象', () => {
     expect(Object.keys(coerceSettings({ junk: 1, theme: 'light' })).sort()).toEqual(Object.keys(DEFAULT_SETTINGS).sort())
   })

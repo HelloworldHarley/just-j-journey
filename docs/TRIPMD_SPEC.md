@@ -613,7 +613,7 @@ tips:                       # 可选 · 打赏入口，有一项就在名片上�
 
 ## 公开版抹除
 
-`pnpm build:public` 只收 `visibility: public` 的行程，每份过 `sanitize` —— 一张逐字段的策略表，每个字段写明公开、拿掉还是改写。作者要做的只有一件事：**给长途写 `hide`**（见上面「`hide`」）—— 被藏那一端的地点、时刻、日期不发，引用了带 `hide` 的长途的接驳卡清掉正文与注意条目，落在家门口那头的接驳卡连地点和费用也不发；从家出门 / 回家那段接着这种卡时整段不发（家别处没再用到，就不上公开地图）。其余规则是固定的：预订状态全去、民宿坐标模糊到约 1 公里、住宅（`home`）只留城市级（约 10 公里）、`trip-constraints` 整块不进公开版、不生成 `calendar.ics`……完整清单与理由见 [`PUBLISHING.md`](./PUBLISHING.md) §三。抹完的 plan.md 必须仍是合法 TripMD，构建时会再解析一遍并扫一遍敏感值。
+`pnpm build:public` 只收 `visibility: public` 的行程，每份过 `sanitize` —— 一张逐字段的策略表，每个字段写明公开、拿掉还是改写。作者要做的只有一件事：**给长途写 `hide`**（见上面「`hide`」）—— 被藏那一端的地点、时刻、日期不发，引用了带 `hide` 的长途的接驳卡清掉正文与注意条目，落在家门口那头的接驳卡连地点和费用也不发。其余规则是固定的：预订状态全去、民宿坐标模糊到约 1 公里、住宅（`home`）只留城市级（约 10 公里）、`trip-constraints` 整块不进公开版、不生成 `calendar.ics`……完整清单与理由见 [`PUBLISHING.md`](./PUBLISHING.md) §三。抹完的 plan.md 必须仍是合法 TripMD，构建时会再解析一遍并扫一遍敏感值。
 
 ---
 
@@ -712,6 +712,6 @@ parse(serialize(parse(md)))  深等于  parse(md)
 
 ## 完整示例
 
-见 [`apps/web/public/data/_example/plan.md`](../apps/web/public/data/_example/plan.md)（两天最小示例）和 [`apps/web/public/data/showcase-seattle-2026-10/plan.md`](../apps/web/public/data/showcase-seattle-2026-10/plan.md)（5 天 43 事件，压力测试）。全要素演示（四类时间、中转、租车、变体、待填槽位）见 [`_demo/plan.md`](../apps/web/public/data/_demo/plan.md) —— 仅本地开发可见。
+见 [`apps/web/public/data/_example/plan.md`](../apps/web/public/data/_example/plan.md)（两天最小示例）和 [`apps/web/public/data/showcase-seattle-2026-10/plan.md`](../apps/web/public/data/showcase-seattle-2026-10/plan.md)（5 天 43 事件，压力测试）。全要素演示（四类时间、中转、租车、变体、待填槽位）见 [`demo-japan-2026-11/plan.md`](../apps/web/public/data/demo-japan-2026-11/plan.md)（虚构行程，演示站上也能看）。
 
 生成新行程请用 [`AUTHORING_PROMPT.md`](./AUTHORING_PROMPT.md)。

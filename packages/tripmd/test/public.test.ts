@@ -111,6 +111,15 @@ describe('publicPlan', () => {
     expect(p.problem).toBeNull()
   })
 
+  it('mentions：一段文字提没提到抹掉的值 —— 和泄漏扫描同一套比法（编号去分隔符再比、数字按边界、票价里的数单独找）', () => {
+    const { mentions } = publicPlan(trip())
+    expect(mentions('去程坐 DL 7，行李牌别丢')).toBe(true)
+    expect(mentions('座位号 36c')).toBe(true)
+    expect(mentions('机票 842 美元')).toBe(true)
+    expect(mentions('DL77 是另一班')).toBe(false)
+    expect(mentions('下雨就去美术馆')).toBe(false)
+  })
+
   it('对已经公开的行程幂等：公开版再走一遍链，文本不变、零致命命中 —— 示范行程就是这样被 build:public 再处理一次的', () => {
     const once = publicPlan(trip())
     const twice = publicPlan(once.trip!)

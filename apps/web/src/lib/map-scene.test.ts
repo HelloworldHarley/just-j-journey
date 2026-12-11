@@ -171,6 +171,18 @@ describe('dayPaths · 开场段（住处 → 第一站）', () => {
   })
 })
 
+describe('dayPaths · unpinned（设置「家」选了隐藏）', () => {
+  it('unpinned 的地点当作无坐标：事件站跳过且不断链，开场段也不加站', () => {
+    const t = trip(
+      [day(1, [ev('e1', 'a'), ev('e2', 'h'), ev('e3', 'b')], [leg(null, 'h', 'a', null)])],
+      [place('h', RAINIER), place('a', SEA), place('b', UW)],
+    )
+    const [p] = dayPaths(t, new Set(['h']))
+    expect(p!.stops.map((s) => s.placeId)).toEqual(['a', 'b'])
+    expect(segCoords(p!)).toEqual([[SEA, UW]])
+  })
+})
+
 describe('pinOffsets', () => {
   /** 同坐标两处：Astra 与它顶层的酒吧 */
   const ASTRA: [number, number] = [-122.3368, 47.6211]

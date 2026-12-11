@@ -51,6 +51,18 @@ const LOCKS: Lock[] = [
     home: ['packages/tripmd/src/resolve.ts'],
   },
   {
+    rule: '家那段是不是远途（离家过夜）只在一处判（homeLegs）',
+    pattern: /\b(function|const|let)\s+homeLegs\b/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/resolve.ts'],
+  },
+  {
+    rule: '家的通勤条与标点按设置收起只在一处（withHomeDisplay）',
+    pattern: /\b(function|const|let)\s+withHomeDisplay\b/,
+    scope: ALL_CODE,
+    home: ['apps/web/src/lib/home-display.ts'],
+  },
+  {
     rule: '坐标的作者格式（纬度在前）只在一处拼',
     pattern: /\$\{\w+\[1\]\}\s*[,;]\s*\$\{[^}]*\w+\[0\]|\$\{coord\[1\]\}/,
     scope: ALL_CODE,

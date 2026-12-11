@@ -12,6 +12,7 @@ import { RailLayout } from '../../components/RailLayout.tsx'
 import { useScrollSpy } from '../../lib/useScrollSpy.ts'
 import { VIEW_KEYS, useViewState } from '../../lib/settings.ts'
 import { dayAnchor, useListFocus } from '../../lib/nav.ts'
+import { useHomeView } from '../../lib/home-display.ts'
 import { isBookingView, visibleEvents, type EventFilter } from '../../lib/list-filter.ts'
 import { FilterBar } from './FilterBar.tsx'
 
@@ -19,6 +20,8 @@ const DETAIL_MODES = ['full', 'brief'] as const
 
 export default function ListView({ trip }: { trip: Trip }) {
   const places = useMemo(() => new Map(trip.places.map((p) => [p.id, p])), [trip.places])
+  // 设置「家」收起的家那段：只换掉交给时间轴的路，事件、筛选、模块归属仍按原行程
+  const { trip: shown } = useHomeView(trip)
   const favorites = useFavorites(trip.id)
   const today = todayIso(trip.timezone)
   const spy = useScrollSpy()
@@ -81,7 +84,7 @@ export default function ListView({ trip }: { trip: Trip }) {
                 minimal={bookingView}
               />
               <DayTimeline
-                day={filter === 'all' ? day : { ...day, events, legs: [] }}
+                day={filter === 'all' ? shown.days[i]! : { ...day, events, legs: [] }}
                 places={places}
                 favorites={favorites}
                 connectors={filter === 'all'}

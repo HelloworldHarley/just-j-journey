@@ -24,7 +24,7 @@ import {
   type Variant,
 } from '@jjj/schema'
 import { isFuzzyTime } from './event.ts'
-import { adjacentLegs, anchorBase, detailIndex, isHome, legsOf, morningAnchor, nightAnchor, referencedPlaceIds, type DayAnchor } from './resolve.ts'
+import { adjacentLegs, detailIndex, edgeLegs, isHome, referencedPlaceIds } from './resolve.ts'
 import { timelineDates, type TimelineDates } from './transport-dates.ts'
 import { daysBetween, MIN_PER_DAY, parseClock } from './values.ts'
 
@@ -364,16 +364,13 @@ const DAY: Policy<Day, DayCtx> = {
       }
     })
     // 开场 / 收尾那段的一端是当天的起止点：回落到家的、落在民宿的（按住宿记录认 —— 住宿名与民宿名写得不一样时
-    // 地点不是民宿）按私密路段处理；接着带 hide 长途卡的家那段整段不发（homeEdgeDropped）
+    // 地点不是民宿）按私密路段处理 —— 接着带 hide 长途卡的也一样照发，只留交通方式（Harley 2026-12-10）
     const privateEnd = new Set<Leg>()
-    const dropped = new Set<Leg>()
     for (const e of edgeLegs(c.trip, c.day)) {
-      if (homeEdgeDropped(e, c.connections)) dropped.add(e.leg)
       if (e.anchor.stay === null || c.privateStays.has(e.anchor.stay.what)) privateEnd.add(e.leg)
     }
     const isPrivate = (id: string | null): boolean => id !== null && c.privatePlaces.has(id)
     return legs
-      .filter((l) => !dropped.has(l))
       .map((l, i) =>
         LegSchema.parse(
           apply(l, LEG, {
@@ -454,7 +451,8 @@ export function sanitize(trip: Trip): Sanitized {
   )
   // 没人引用的地点不发 —— 按公开版自己的引用算：家门口的接驳卡不再指向那个机场，只被它们引用的地点也就不发了
   const shown = referencedPlaceIds(out)
-  // 行程的家同理：出门 / 回家那两段都没发（接的是带 hide 的长途），家就不该再以 home: 的名义出现
+  // 行程的家同理：写了 home: 却没有一段路、一张卡用到家，家就不该再以 home: 的名义出现 ——
+  // 否则重新解析时会按「未声明」把家的名字补成一个地点
   const home = out.home !== null && shown.has(out.home) ? out.home : null
   return { trip: { ...out, home, places: out.places.filter((p) => shown.has(p.id)) }, secrets }
 }
@@ -463,32 +461,6 @@ export function sanitize(trip: Trip): Sanitized {
 const isConnection = (j: Journey): boolean => j.transports.some((t) => t.hide.length > 0)
 /** 带 hide 的长途名：引用它们的事件卡是作者自己的接驳 */
 const connectionNames = (trip: Trip): Set<string> => new Set(trip.journeys.filter(isConnection).map((j) => j.what))
-
-/** 一天的开场 / 收尾那段，连同它的起止点（住处或家）与另一头接着的事件卡 */
-interface EdgeLeg {
-  at: 'opening' | 'closing'
-  leg: Leg
-  anchor: DayAnchor
-  card: TripEvent | undefined
-}
-
-function edgeLegs(trip: Trip, day: Day): EdgeLeg[] {
-  const base = anchorBase(trip)
-  const { opening, closing } = legsOf(day)
-  const morning = morningAnchor(base, day.date)
-  const night = nightAnchor(base, day.date)
-  const out: EdgeLeg[] = []
-  if (opening && morning) out.push({ at: 'opening', leg: opening, anchor: morning, card: day.events[0] })
-  if (closing && night) out.push({ at: 'closing', leg: closing, anchor: night, card: day.events.at(-1) })
-  return out
-}
-
-/**
- * 回落到家、另一头接着带 hide 的长途卡 —— 作者不想让人知道从哪儿来、回哪儿去，城市级的家点也会把出发城市露出来：
- * 这段在公开版整段不发（Harley 2026-12-09）
- */
-const homeEdgeDropped = (e: EdgeLeg, connections: ReadonlySet<string>): boolean =>
-  e.anchor.stay === null && e.card?.detailRef !== undefined && connections.has(e.card.detailRef)
 
 /**
  * 民宿那几条住宿（名字）：记录指向民宿，或者入住卡就在民宿（住宿名与地点名写得不一样时 ——「Alice 的公寓」住在「Alice 家」）。
@@ -576,7 +548,6 @@ export function connectionCards(trip: Trip): ConnectionCard[] {
  * - 家门口那头的接驳卡（connectionCards）：地点、费用、前后两段路的时长距离都没发，说一句；
  *   已经没东西可抹的（公开副本再过一遍）不说
  * - 分不清在哪一端的接驳卡挂着地点：照常公开，地图上可能钉出家门口的机场
- * - 从家出门 / 回家那段接着带 hide 的长途卡（homeEdgeDropped）：整段没发，说一句
  * 已知缺口：旅伴第二天才到的那班不在首末日，不会被提醒。
  */
 export function hideReminders(trip: Trip): string[] {
@@ -591,14 +562,6 @@ export function hideReminders(trip: Trip): string[] {
       const when = date === trip.dates.start ? '首日' : '末日'
       out.push(`长途「${j.what}」第 ${i + 1} 条交通${who}在${when}，两端都会公开 —— 家门口那端写 hide: from 或 hide: to`)
     })
-  }
-  const connections = connectionNames(trip)
-  for (const day of trip.days) {
-    for (const e of edgeLegs(trip, day)) {
-      if (!homeEdgeDropped(e, connections)) continue
-      const way = e.at === 'opening' ? `从「${e.anchor.name}」出门` : `回「${e.anchor.name}」`
-      out.push(`Day ${day.index} ${way}那段接着带 hide 的长途卡「${e.card!.title}」：整段不发`)
-    }
   }
   for (const { day, event: e, journey: j, end } of connectionCards(trip)) {
     if (end === 'home' && (e.placeId !== null || e.cost)) {

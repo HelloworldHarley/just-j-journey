@@ -367,7 +367,7 @@ describe('sanitize · 开场 / 收尾通勤（从家出发、回家）', () => {
    * 合成的远途：Day 1 从家飞去（落地卡挂去程），晚上走回酒店；Day 2 住酒店；
    * Day 3 从酒店开去机场（起飞卡挂返程），飞回家。`hide` 可关掉，酒店可换成民宿
    */
-  const far = (o: { hide?: boolean | 'out'; lodging?: 'hotel' | 'homestay' } = {}): Trip =>
+  const far = (o: { hide?: boolean; lodging?: 'hotel' | 'homestay' } = {}): Trip =>
     load(`---
 id: t
 title: T
@@ -385,7 +385,7 @@ home: 家
 - what: 去程
   transport: {mode: flight, from: AAA, to: BBB, ${o.hide === false ? '' : 'hide: from, '}dep_time: "06:00", arr_time: "11:00"}
 - what: 返程
-  transport: {mode: flight, from: BBB, to: AAA, ${o.hide === false || o.hide === 'out' ? '' : 'hide: to, '}dep_time: "15:00", arr_time: "19:00"}
+  transport: {mode: flight, from: BBB, to: AAA, ${o.hide === false ? '' : 'hide: to, '}dep_time: "15:00", arr_time: "19:00"}
 \`\`\`
 
 ## 住宿
@@ -487,17 +487,18 @@ detail: 返程
     expect(absent(legsOf(out.days[0]!).closing!, ['label', 'note'])).toEqual([])
   })
 
-  it('从家出发接带 hide 的落地卡（去程藏了出发端）：这段整段不发，家不出现在公开版', () => {
-    const before = far()
-    const out = sanitize(before).trip
-    expect(legsOf(out.days[0]!).opening).toBeUndefined()
-    expect(out.places.some((p) => p.category === 'home')).toBe(false)
-    expect(out.home).toBeNull()
-    expect(serialize(out)).not.toContain('home:')
+  it('从家出发接带 hide 的落地卡（去程藏了出发端）：照发，按私密路段处理 —— 只留交通方式', () => {
+    const t = far()
+    const out = sanitize(t).trip
+    expect(legsOf(out.days[0]!).opening).toMatchObject({ from: idOf(t, '家'), mode: 'flight', durationMin: null, distanceKm: null, geometry: null })
+    expect(absent(legsOf(out.days[0]!).opening!, ['label', 'note'])).toEqual([])
+    expect(out.home).toBe(idOf(t, '家'))
+    expect(out.places.find((p) => p.category === 'home')?.coord).toEqual([20.6, 10.1])
   })
 
-  it('起飞卡（返程藏了到达端）之后回家：同样整段不发', () => {
-    expect(legsOf(sanitize(far()).trip.days[2]!).closing).toBeUndefined()
+  it('起飞卡（返程藏了到达端）之后回家：同样照发', () => {
+    const t = far()
+    expect(legsOf(sanitize(t).trip.days[2]!).closing).toMatchObject({ to: idOf(t, '家'), mode: 'flight', durationMin: null })
   })
 
   it('从酒店出发接带 hide 的起飞卡：照常发，只去说明（不是家）', () => {
@@ -507,19 +508,19 @@ detail: 返程
     expect(absent(opening!, ['label', 'note'])).toEqual([])
   })
 
-  it('整段不发的家那两段，构建时说一句（不静默消失）', () => {
-    const r = hideReminders(far())
-    expect(r).toContain('Day 1 从「家」出门那段接着带 hide 的长途卡「抵达示例机场」：整段不发')
-    expect(r).toContain('Day 3 回「家」那段接着带 hide 的长途卡「起飞」：整段不发')
-    expect(hideReminders(far({ hide: false })).filter((x) => x.includes('整段不发'))).toEqual([])
+  it('家那两段不再有「整段不发」的提醒', () => {
+    expect(hideReminders(far()).filter((x) => x.includes('整段不发'))).toEqual([])
   })
 
-  it('只藏了去程：回家那段照发，家照样上公开地图（城市级）—— 提醒不能说「家不上公开地图」', () => {
-    const t = far({ hide: 'out' })
-    expect(sanitize(t).trip.home).toBe(idOf(t, '家'))
-    const r = hideReminders(t)
-    expect(r).toContain('Day 1 从「家」出门那段接着带 hide 的长途卡「抵达示例机场」：整段不发')
-    expect(r.filter((x) => x.includes('家不上公开地图'))).toEqual([])
+  it('写了 home: 却没有一段路、一张卡用到家：公开版不带 home:，家也不出现 —— 否则重新解析会按「未声明」把家的名字补回来', () => {
+    const full = far()
+    const home = idOf(full, '家')
+    const t = { ...full, days: full.days.map((d) => ({ ...d, legs: d.legs.filter((l) => l.from !== home && l.to !== home) })) }
+    const out = sanitize(t).trip
+    expect(out.home).toBeNull()
+    expect(out.places.some((p) => p.category === 'home')).toBe(false)
+    expect(serialize(out)).not.toContain('home:')
+    expect(parse(serialize(out)).diagnostics.filter((d) => d.message.includes('未在'))).toEqual([])
   })
 
   it('没有 hide 的行程：家那段照发（按私密路段处理），家坐标一位小数，home 保留', () => {

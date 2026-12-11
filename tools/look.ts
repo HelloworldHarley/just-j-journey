@@ -6,7 +6,7 @@
  *   pnpm look --public             公开版 :5174（VITE_PUBLIC=1）：数据逐请求现抹、只列 public 行程，
  *                                  作者专用的待填 / 待订 / 日历入口都不画 —— 和 build:public 的产物一样，只是带 HMR
  *   pnpm look --both               两个一起起，并排对照
- *   pnpm look --page list,map,info 首页之外再开第一份行程的这几个视图；--trip _demo 换行程
+ *   pnpm look --page list,map,info 首页之外再开第一份行程的这几个视图；--trip demo-japan-2026-11 换行程
  *   pnpm look --no-open            只起服务器不开浏览器（仍打印会开哪些地址、怎么开 Chrome）
  *   pnpm look --profile 邮箱或目录名 指定 Chrome profile；也可用环境变量 JJJ_CHROME_PROFILE
  *   pnpm look --new-window         开成独立新窗口，而不是在已有窗口里加标签页

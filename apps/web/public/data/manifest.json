@@ -1,6 +1,10 @@
 {
   "trips": [
     {
+      "id": "demo-japan-2026-11",
+      "visibility": "public"
+    },
+    {
       "id": "showcase-seattle-2026-10",
       "visibility": "public"
     }
