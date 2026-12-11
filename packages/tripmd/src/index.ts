@@ -5,10 +5,10 @@
  */
 
 // 读写 TripMD
-export { parse, type ParseResult } from './parse.ts'
+export { parse, type ParseOptions, type ParseResult } from './parse.ts'
 export { serialize } from './serialize.ts'
 export { formatDiagnostics } from './diagnostics.ts'
-export { setFrontmatterScalar, setPlaceCoords } from './edits.ts'
+export { setFrontmatterScalar, setPlaceCoords, setProfileGeo, type ProfileGeo } from './edits.ts'
 
 // 一份行程的派生量
 export { summarize, dayComposition } from './summary.ts'
@@ -54,6 +54,7 @@ export {
   MANIFEST_FILE,
   PLAN_FILE,
   planLabel,
+  PROFILE_FILE,
   secretFeedPath,
   SITE_DATA_DIR,
   SPACE_FILE,
@@ -73,6 +74,7 @@ export {
   type ManifestEntry,
 } from './manifest.ts'
 export { isAbsoluteUrl, parseSpace, spaceAssets, type SpaceParseResult } from './space.ts'
+export { parseProfile, profilePlaceName, type ProfileParseResult } from './profile.ts'
 
 // 公开版
 export { publicNotices, publicPlan } from './public.ts'

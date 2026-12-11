@@ -4,6 +4,8 @@ import {
   type Constraint,
   type Cost,
   type Place,
+  type Profile,
+  type ProfilePlace,
   type Transport,
   type Trip,
 } from '@jjj/schema'
@@ -33,6 +35,7 @@ import { readCost } from './cost.ts'
 import type { Fence } from './sections.ts'
 import { CATEGORY, CONSTRAINT_KIND, TRANSPORT_END, TRANSPORT_MODE } from './vocab.ts'
 import { DEFAULT_MINUTE, allocPlaceId, compareMoment, placeKey } from './values.ts'
+import { profilePlaceName } from './profile.ts'
 
 /**
  * 前置块的语义解析 —— 地点表 / 硬约束 / 长途 / 住宿 / 长租。
@@ -264,12 +267,45 @@ export function stubPlace(name: string, category: CategoryKey, existing: Iterabl
 
 export type PlaceResolver = (name: string, line: number, category: CategoryKey) => string
 
-/** 事件引用了未声明的地点 → 自动建档并提醒，而不是报错中断。 */
-export function makePlaceResolver(bag: DiagnosticBag, places: Map<string, Place>): PlaceResolver {
+/**
+ * 按名字找地点：先找行程自己的地点表；找不到再找个人信息库的住址 —— 补成一个 `home` 地点（名字带城市、精确坐标，
+ * 门牌不进行程），记进 `fromProfile`（地点 id → 信息库条目）；都没有才自动建档并提醒，而不是报错中断。
+ * 行程地点表里有同名地点时以行程为准，信息库不覆盖行程。补出来的地点按**引用名**登记，同一个名字只补一次
+ */
+export function makePlaceResolver(
+  bag: DiagnosticBag,
+  places: Map<string, Place>,
+  profile: Profile | null = null,
+  fromProfile: Map<string, ProfilePlace> = new Map(),
+): PlaceResolver {
   return (name, line, category) => {
     const key = placeKey(name)
     const hit = places.get(key)
     if (hit) return hit.id
+    // 补出来的地点按引用名（`家`）登记；直接写它补出来的名字（`家（甲城）`）也是它
+    const shownAs = [...fromProfile.keys()].map((id) => [...places.values()].find((p) => p.id === id)).find((p) => p !== undefined && placeKey(p.name) === key)
+    if (shownAs) return shownAs.id
+    const entry = profile?.places.find((e) => placeKey(e.name) === key)
+    if (entry) {
+      const shown = profilePlaceName(entry)
+      // 地点表里已经有一个与补出来的名字完全相同的地点（`家（甲城）`）：那就是它 —— 再补一个，序列化后两条同名
+      // 多半是迁移时没删干净的旧地点：照用它，但要说出来 —— 否则信息库的坐标、路线、「还没有坐标」的提醒都悄悄不见了
+      const same = places.get(placeKey(shown))
+      if (same) {
+        bag.warn(
+          line,
+          `「${name}」用的是地点表里的「${same.name}」，不是个人信息库里的「${entry.name}」（两边的名字相同，以行程为准）`,
+          `要用信息库的住址（坐标、路线），删掉地点表里的「${same.name}」`,
+        )
+        return same.id
+      }
+      const ids = new Set([...places.values()].map((p) => p.id))
+      // id 从补出来的名字派生：序列化后不带信息库再解析，地点表里就是这个名字，id 一致
+      const place: Place = { id: allocPlaceId(shown, undefined, ids), name: shown, coord: entry.coord, category: 'home' }
+      places.set(key, place)
+      fromProfile.set(place.id, entry)
+      return place.id
+    }
     // 写的是某个地点的英文名：名字要和地点表完全一致，但提示要指到那个地点 —— 它明明声明过，不是「补进地点表」
     const byEn = [...places.values()].find((p) => p.nameEn !== undefined && placeKey(p.nameEn) === key)
     const near = byEn ? null : suggest(name, [...places.values()].map((p) => p.name))

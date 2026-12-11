@@ -61,3 +61,4 @@ export {
 } from './trip.ts'
 export { TripPatchOpSchema, type TripPatchOp } from './patch.ts'
 export { SpaceSchema, type Space, type SpaceTip } from './space.ts'
+export { ProfilePlaceSchema, ProfileSchema, type Profile, type ProfilePlace } from './profile.ts'

@@ -101,3 +101,31 @@ export function viewboxOf(places: readonly Pick<Place, 'coord' | 'category'>[]):
   const pad = 0.5
   return [Math.min(...lngs) - pad, Math.min(...lats) - pad, Math.max(...lngs) + pad, Math.max(...lats) + pad]
 }
+
+/** Nominatim 地址明细（addressdetails=1）里能当「城市」的字段，从大到小 */
+const CITY_KEYS = ['city', 'town', 'village', 'hamlet', 'municipality'] as const
+
+/**
+ * 信息库住址查到的结果 → 城市名（补出来的地点名字带它：`家（洛杉矶）`）。
+ * 依次取 city、town、village、hamlet、municipality；都没有返回 null，由人在 profile.md 里手填
+ */
+export function cityOf(address: Readonly<Record<string, string>> | undefined): string | null {
+  for (const key of CITY_KEYS) {
+    const v = address?.[key]?.trim()
+    if (v) return v
+  }
+  return null
+}
+
+/**
+ * 信息库住址（`enrich --profile`）按门牌查到的结果可不可信。复用 judgeHit：门牌当 en、只有一个查询词、没有地点框 ——
+ * 这组入参下它不报「没有 en」「按店名查到」「落在行程范围之外」，只剩「只匹配到行政区划中心」。
+ * 另加一条门牌特有的：结果里没有门牌号，多半只落在了街道上（偏一整条街）
+ */
+export function judgeAddressHit(address: string, hit: { addresstype?: string; houseNumber: boolean }): string {
+  const base = judgeHit({ place: { nameEn: address }, query: address, queries: [address], addresstype: hit.addresstype, inBox: null })
+  const coarse = hit.addresstype !== undefined && COARSE.has(hit.addresstype)
+  if (hit.houseNumber || coarse) return base
+  const street = '结果里没有门牌号，可能只落在街道上'
+  return base ? `${base}；${street}` : `⚠ ${street}`
+}

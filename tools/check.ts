@@ -16,13 +16,16 @@
  *      文件被 gitignore —— 重新生成零成本，不值得进版本库吃 DTSTAMP 抖动的 diff）
  */
 import { join } from 'node:path'
-import { dataDir, isDefaultDataDir, readGeometry, readSpace, readTrip, spaceAssetProblems, strayDirs, tripDirs, writeDataFile, writeManifest } from '@jjj/datadir'
+import { isDeepStrictEqual } from 'node:util'
+import { dataDir, isDefaultDataDir, readGeometry, readProfile, readSpace, readTrip, servedPlan, spaceAssetProblems, strayDirs, tripDirs, writeDataFile, writeManifest } from '@jjj/datadir'
 import {
   CALENDAR_FILE,
+  PROFILE_FILE,
   SPACE_FILE,
   formatDiagnostics,
   mergeGeometry,
   mustFailToParse,
+  parse,
   summarize,
   toIcs,
   type ManifestEntry,
@@ -49,6 +52,8 @@ if (dirs.length === 0) console.log(yellow('数据目录里还没有行程'))
 
 let failed = 0
 const manifest: ManifestEntry[] = []
+/** 信息库里被行程用到、却还没有坐标的住址 → 用到它的行程（每条住址只提醒一次） */
+const unlocated = new Map<string, string[]>()
 
 // 看上去是行程却进不了清单的目录（名字不合法、PLAN.md 大小写不对、指出去的链接）—— 静默跳过就是丢了一份行程
 if (!only) {
@@ -92,10 +97,27 @@ for (const dir of dirs) {
       `${s.dayCount} 天 · ${s.eventCount} 事件 · ${s.bookingCount} 待订`,
     )}`,
   )
-  geometryHealth(dir, trip)
+  // 用到信息库的行程，完整站发的是补全后重新序列化的文本（servedPlan），浏览器解析的是它 ——
+  // 序列化器漏掉一个字段，完整站就悄悄少一块。公开版有自己的再解析验收，这里给完整版补上同一道。
+  // 必须在 geometryHealth 之前：mergeGeometry 会把路线就地写进 trip
+  if (read.fromProfile.size > 0 && !servedRoundtrips(dir, trip)) {
+    console.error(red(`✗ ${dir} 补全信息库后的 plan.md 再解析与原行程对不上 —— 完整站会少东西（工具的序列化 bug，报给工具）`))
+    failed++
+  }
+  geometryHealth(dir, trip, new Set(read.fromProfile.keys()))
+  for (const entry of read.fromProfile.values()) {
+    if (entry.coord === null) unlocated.set(entry.name, [...(unlocated.get(entry.name) ?? []), dir])
+  }
   // 解析通过就生成订阅文件 —— `_` 前缀行程也生成（本地 dev 可订阅试用）；`_` 目录不进任何构建产物，线上不会多出东西
   writeDataFile(DATA, join(dir, CALENDAR_FILE), toIcs(trip))
   manifest.push({ id: dir, visibility: trip.visibility })
+}
+
+/** 完整站送出去的那份文本（不带信息库）再解析，要与带着信息库读到的行程深相等（undefined 字段不算差别） */
+function servedRoundtrips(dir: string, trip: Trip): boolean {
+  const again = parse(servedPlan(DATA, dir) ?? '').trip
+  const plain = (t: Trip): unknown => JSON.parse(JSON.stringify(t))
+  return again !== null && isDeepStrictEqual(plain(again), plain(trip))
 }
 
 /**
@@ -105,7 +127,7 @@ for (const dir of dirs) {
  * 这一行把它变得可见。**失效不算错误、不影响退出码**：回退本来就是设计内的行为，
  * 这里只是告诉你有多少段没走真路、该不该重跑 enrich。
  */
-function geometryHealth(dir: string, trip: Trip): void {
+function geometryHealth(dir: string, trip: Trip, exactHomes: ReadonlySet<string>): void {
   const raw = readGeometry(DATA, dir)
   if (raw === undefined) return // 没跑过 enrich 的行程就是没有，不是问题
   if (raw === null) {
@@ -114,7 +136,7 @@ function geometryHealth(dir: string, trip: Trip): void {
   }
 
   // mergeGeometry 会就地写 trip，这里只要计数；trip 在这个循环之后就不再用了
-  const r = mergeGeometry(trip, raw)
+  const r = mergeGeometry(trip, raw, exactHomes)
   if (!r) {
     console.log(`  ${yellow('⚠')} ${dim('geometry.json 版本或结构不认识，整份忽略 —— 全部回退直线')}`)
     return
@@ -126,6 +148,22 @@ function geometryHealth(dir: string, trip: Trip): void {
   ].filter(Boolean)
   const tail = bad.length > 0 ? yellow(`（${bad.join(' · ')}，均回退直线，跑 pnpm enrich ${dir} 重算）`) : ''
   console.log(`  ${dim(`路线 ${r.used}/${r.needed} 有效`)} ${tail}`)
+}
+
+// 个人信息库 profile.md：有就校验，写坏了照样以失败退出（能读的住址行程照常用上）；没有不算错
+const profileFile = readProfile(DATA)
+if (profileFile) {
+  const { profile, diagnostics } = profileFile
+  if (diagnostics.length > 0) console.log(formatDiagnostics(PROFILE_FILE, diagnostics))
+  if (!profile || diagnostics.some((d) => d.severity === 'error')) {
+    console.error(red(`✗ ${PROFILE_FILE} 有错`))
+    failed++
+  } else {
+    console.log(`${green('✓')} ${bold(PROFILE_FILE)} ${dim(`${profile.places.length} 条住址`)}`)
+  }
+}
+for (const [name, trips] of unlocated) {
+  console.log(`${yellow('⚠')} 信息库住址「${name}」还没有坐标（${trips.join('、')} 用到它）${dim(' —— 写好 address 后跑 pnpm enrich --profile')}`)
 }
 
 // space.md 与 plan.md 同一待遇：有就校验，写坏了 CI 拦下；没有不算错

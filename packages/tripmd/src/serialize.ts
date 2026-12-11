@@ -26,7 +26,7 @@ import { formatDurationCompact, formatLatLng } from './values.ts'
  * 按需加引号。宁可多引不可少引 —— "13:11" 不引会被 YAML 1.1 解析器
  * 读成六十进制 791，布尔/空值形似字符串同理。
  */
-function scalar(v: string): string {
+export function scalar(v: string): string {
   if (v === '') return '""'
   const needsQuote =
     /[:#{}[\],&*!|>'"%@`\\\n\r]/.test(v) ||

@@ -2,7 +2,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { join, posix, resolve, sep } from 'node:path'
 import { VISIBILITIES } from '@jjj/schema'
-import { WEB_BUILD_DIRS, insideDir, isDefaultDataDir, mimeOf, planFile, readGeometry, readSpace, readTrip, scanEntries, tripDirs, writeDataFile } from '@jjj/datadir'
+import { WEB_BUILD_DIRS, insideDir, isDefaultDataDir, isProfilePath, mimeOf, planFile, readGeometry, readSpace, readTrip, scanEntries, servedPlan, tripDirs, writeDataFile } from '@jjj/datadir'
 import {
   GEOMETRY_FILE,
   MANIFEST_FILE,
@@ -64,7 +64,8 @@ export function normalizeUrlPath(raw: string): string | null {
 /**
  * GET 的分派：规范化后的路径 → 应答；null = 不归我们管，交给 vite。
  *   {base}data/manifest.json   两种模式都现算
- *   {base}data/…               公开版走白名单；仓库外的数据目录直出；仓库内的越界 404、其余交给 vite 的静态服务
+ *   {base}data/…               公开版走白名单。完整版：profile.md（个人信息库）404；`<id>/plan.md` 答 servedPlan
+ *                              （用到信息库的是补全版）；其余仓库外的数据目录直出，仓库内的越界 404、其余交给 vite 的静态服务
  *   {base}dist/… 等构建产物     一律 404（WEB_BUILD_DIRS）：vite 把整个 apps/web 当静态文件发，过期的产物里有没抹的原文和日历钥匙
  * 公开版下 `{base}data/` 之内的路径**永远**在这里答完，不会落到 vite —— vite 服务的 public/data 是全量数据。
  */
@@ -75,6 +76,13 @@ export function dataRoute(s: DataServer, path: string): Reply | null {
   const rel = path.slice(prefix.length)
   if (rel === MANIFEST_FILE) return manifestRoute(s.root, s.publicMode)
   if (s.publicMode) return publicRoute(s.root, rel)
+  // 个人信息库只给本人与 agent，完整版 dev 也不发 —— vite 的静态服务会把 public/data 里的它原样发出去
+  if (isProfilePath(s.root, rel)) return text(404, '')
+  const [id, file, ...rest] = rel.split('/')
+  if (rest.length === 0 && id && file === PLAN_FILE) {
+    const plan = servedPlan(s.root, id)
+    return plan === null ? text(404, '') : { status: 200, type: mimeOf(PLAN_FILE), body: plan }
+  }
   if (s.external) return fileRoute(s.root, rel)
   return insideDir(s.root, rel) ? null : text(404, '')
 }
@@ -123,10 +131,11 @@ const notPublic = (id: string): Reply => text(404, `公开版里没有 ${id}（�
 
 function publicTripFile(root: string, id: string, file: typeof PLAN_FILE | typeof GEOMETRY_FILE): Reply {
   if (!isTripId(id) || isFixtureId(id)) return notPublic(id)
-  const trip = readTrip(root, id)?.trip
-  if (!trip || trip.visibility !== 'public') return notPublic(id)
+  const read = readTrip(root, id)
+  const trip = read?.trip
+  if (!read || !trip || trip.visibility !== 'public') return notPublic(id)
 
-  const plan = publicPlan(trip, { geometry: file === GEOMETRY_FILE ? readGeometry(root, id) : undefined, label: id })
+  const plan = publicPlan(trip, { geometry: file === GEOMETRY_FILE ? readGeometry(root, id) : undefined, label: id, fromProfile: read.fromProfile })
   // problem 里引着被抹掉的值，不回显；位置与出处在 build:public 的终端输出里
   if (plan.problem) return text(500, `${id} 的抹净检查没过，build:public 会在这里失败 —— 跑 pnpm build:public 看是哪一处`)
   if (file === PLAN_FILE) return { status: 200, type: mimeOf(PLAN_FILE), body: plan.md }

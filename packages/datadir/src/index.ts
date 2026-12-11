@@ -5,18 +5,22 @@ import {
   GEOMETRY_FILE,
   MANIFEST_FILE,
   PLAN_FILE,
+  PROFILE_FILE,
   SPACE_FILE,
   buildManifest,
   isFixtureId,
   isTripId,
   manifestIds,
   parse,
+  parseProfile,
   parseSpace,
   planLabel,
+  serialize,
   spaceAssets,
   type Manifest,
   type ManifestEntry,
   type ParseResult,
+  type ProfileParseResult,
   type SpaceParseResult,
 } from '@jjj/tripmd'
 import { DATA_DIR_ENV, envValue } from './env.ts'
@@ -138,10 +142,31 @@ export function planFile(root: string, id: string): string | null {
  * data:check 算错，公开版 404。frontmatter 的 id 必须等于目录名，否则当解析失败处理（见 checkTripId）
  */
 export function readTrip(root: string, id: string): TripFile | null {
+  return readTripText(root, id)?.read ?? null
+}
+
+/**
+ * 行程原文与解析结果。解析带上数据目录根的个人信息库（profile.md）：行程按名字引用的住址（`home: 家`）在这里补全 ——
+ * data:check、公开版、演示刷新、enrich、dev 服务器都经 readTrip 读行程，补全只发生在这一处
+ */
+function readTripText(root: string, id: string): { text: string; read: TripFile } | null {
   const file = planFile(root, id)
   if (!file) return null
   const text = readFileSync(file, 'utf8')
-  return { ...checkTripId(parse(text), id, text), label: planLabel(id) }
+  const parsed = parse(text, { profile: readProfile(root)?.profile ?? null })
+  return { text, read: { ...checkTripId(parsed, id, text), label: planLabel(id) } }
+}
+
+/**
+ * 完整站上送出去的 plan.md：用到了信息库的行程送补全后的规范文本（名字带城市、精确坐标，门牌不在里面）——
+ * 浏览器只解析一份自足的 plan.md，它拿不到也不该拿到 profile.md。没用到信息库、或者解析不过的，送原文（逐字节不变）；
+ * 没有这份行程返回 null。完整版 dev 与完整版构建同一份（dataRoute、copyDataTree）
+ */
+export function servedPlan(root: string, id: string): string | null {
+  const got = readTripText(root, id)
+  if (!got) return null
+  const { trip, fromProfile } = got.read
+  return trip && fromProfile.size > 0 ? serialize(trip) : got.text
 }
 
 /**
@@ -152,6 +177,7 @@ function checkTripId(r: ParseResult, id: string, text: string): ParseResult {
   if (!r.trip || r.trip.id === id) return r
   const line = text.split('\n').findIndex((l) => /^id\s*:/.test(l)) + 1 || 1
   return {
+    ...r,
     trip: null,
     diagnostics: [
       ...r.diagnostics,
@@ -185,6 +211,26 @@ export function readGeometry(root: string, id: string): unknown {
 export function readSpace(root: string): SpaceParseResult | null {
   const text = readDataFile(root, SPACE_FILE)
   return text === null ? null : parseSpace(text)
+}
+
+/**
+ * 数据目录根下的个人信息库 profile.md，解析后给出；没有这个文件返回 null（没写是常态：行程内联的家照常可用）。
+ * 它只给本人与做行程的 agent：永不进任何产物或应答（isProfilePath）
+ */
+export function readProfile(root: string): ProfileParseResult | null {
+  const text = readDataFile(root, PROFILE_FILE)
+  return text === null ? null : parseProfile(text)
+}
+
+/**
+ * 这个相对路径是不是个人信息库：名字（不分大小写 —— macOS 上 PROFILE.md 打开的就是它）或者真实位置（指向它的符号链接）。
+ * 完整版 dev 答 404、构建不拷，都按这一个判断
+ */
+export function isProfilePath(root: string, rel: string): boolean {
+  if (rel.toLowerCase() === PROFILE_FILE) return true
+  const real = insideDir(root, rel)
+  const profile = insideDir(root, PROFILE_FILE)
+  return real !== null && profile !== null && isFile(profile) && real.toLowerCase() === profile.toLowerCase()
 }
 
 /** manifest.json 里的 id（容忍旧形状、坏 JSON、缺文件 —— 一律空数组，浏览器那头同一口径） */
@@ -287,15 +333,17 @@ export function copyDataFile(root: string, rel: string, dest: string): boolean {
 
 /**
  * 构建时把数据目录整份拷进产物。不拷的：任何一段以 `.` 开头的（.git / .env / .DS_Store 及其下一切）、
- * 顶层 `_` 开头的示范目录（它们只给 dev 用）、真实位置在数据目录外面的（指出去的符号链接）。
+ * 顶层 `_` 开头的示范目录（它们只给 dev 用）、真实位置在数据目录外面的（指出去的符号链接）、
+ * 个人信息库 profile.md（isProfilePath：名字或真实位置）。
  * 点开头与示范目录按名字**和**真实位置各判一次：名字正常、指向 .git 的链接同样不拷。
- * 指向目录内的符号链接拷的是它指向的内容；同一个真实目录只走一次，链接成环也不会转圈
+ * 指向目录内的符号链接拷的是它指向的内容；同一个真实目录只走一次，链接成环也不会转圈。
+ * 行程的 plan.md 拷的是送出去的那一份（servedPlan）：用到信息库的是补全版
  */
 export function copyDataTree(root: string, out: string): void {
   const realRoot = realpathSync(root)
   const hidden = (path: string): boolean => {
     const segs = path.split(sep)
-    return segs.some((s) => s.startsWith('.')) || isFixtureId(segs[0] ?? '')
+    return segs.some((s) => s.startsWith('.')) || isFixtureId(segs[0] ?? '') || isProfilePath(root, path)
   }
   const seen = new Set<string>()
   const walk = (rel: string): void => {
@@ -315,6 +363,11 @@ export function copyDataTree(root: string, out: string): void {
     }
   }
   walk('')
+  for (const id of tripDirs(root)) {
+    const dest = join(out, id, PLAN_FILE)
+    const served = servedPlan(root, id)
+    if (served !== null && isFile(dest) && readFileSync(dest, 'utf8') !== served) writeFileSync(dest, served)
+  }
 }
 
 /**

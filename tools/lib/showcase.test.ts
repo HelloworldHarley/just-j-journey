@@ -33,6 +33,14 @@ describe('anonymizeHome：演示版的家只叫「家」', () => {
     expect(trip!.places.find((p) => p.id === trip!.home)).toMatchObject({ name: '家', coord: null, category: 'home' })
   })
 
+  it('从个人信息库补全出来的「家（甲城）」同样只剩「家」', () => {
+    const md = serialize(makeTrip({ places: [STATION], days: [makeDay()] })).replace('\n---\n', '\nhome: 家\n---\n')
+    const r = parse(md, { profile: { places: [{ name: '家', address: '甲城某路 1 号', city: '甲城', coord: [20.12, 10.34], cityCoord: null }] } })
+    const home = r.trip!.places.find((p) => p.id === r.trip!.home)!
+    expect(home.name).toBe('家（甲城）')
+    expect(anonymizeHome(r.trip!).places.find((p) => p.id === home.id)).toEqual({ id: home.id, name: '家', coord: null, category: 'home' })
+  })
+
   it('没写 home: 的行程原样返回', () => {
     const trip = makeTrip({ places: [STATION] })
     expect(anonymizeHome(trip)).toBe(trip)

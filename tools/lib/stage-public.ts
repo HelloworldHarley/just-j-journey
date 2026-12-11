@@ -68,7 +68,7 @@ export function stagePublic(src: string, stage: string): StageResult {
       continue
     }
     const raw = readGeometry(src, id)
-    const plan = publicPlan(read.trip, { geometry: raw, label: id })
+    const plan = publicPlan(read.trip, { geometry: raw, label: id, fromProfile: read.fromProfile })
     if (plan.problem) throw new Error(plan.problem)
     const { md, geometry } = plan
     writeDataFile(stage, join(id, PLAN_FILE), md)

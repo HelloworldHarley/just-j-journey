@@ -71,6 +71,18 @@ describe('stagePublic', () => {
       expect(readFileSync(join(stage, f), 'utf8'), f).not.toMatch(/777 Made Up Road|made-up-road/i)
     }
   })
+  it('数据目录里有 profile.md：暂存目录里没有它；引用它的公开行程，家钉在城市中心，门牌与精确坐标都不在', () => {
+    const fixture = (f: string): string => readFileSync(join(import.meta.dirname, '../../packages/tripmd/test/fixtures', f), 'utf8')
+    const tree = tempTree('stage-profile', { 'profile.md': fixture('profile.md'), 't/plan.md': fixture('profile-home.md') })
+    const out = join(tempTree('stage-profile-out'), 'public')
+    expect(stagePublic(tree, out).staged.map((t) => t.id)).toEqual(['t'])
+    expect(readdirSync(out).sort()).toEqual(['.jjj-public-stage', 'manifest.json', 't'])
+    const md = readFileSync(join(out, 't', 'plan.md'), 'utf8')
+    expect(md).toContain('家（甲城）')
+    expect(md).toContain('coord: 30.5, 120.1')
+    expect(md).not.toMatch(/虚构路 1 号|30\.5678|120\.1234|30\.57|120\.12\b/)
+    removeTrees(tree, dirname(out))
+  })
   it('名片引用行程目录里的文件：抛错，什么都不发 —— 私密行程的原文、目录名都不能随名片出去', () => {
     const tree = tempTree('stage-asset', {
       'priv/plan.md': setFrontmatterScalar(setFrontmatterScalar(FIXTURE, 'id', 'priv'), 'visibility', null),

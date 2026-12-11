@@ -44,12 +44,12 @@ const source = anonymizeHome({
   visibility: 'public' as const,
 })
 // 先走一遍公开版拿到这次抹掉了哪些值，正文里提到它们的段落整段删掉，再走一遍 —— 第二遍的提醒才是真剩下的
-const first = publicPlan(source, { label: SHOWCASE_ID })
+const first = publicPlan(source, { label: SHOWCASE_ID, fromProfile: read.fromProfile })
 if (first.problem) die(first.problem)
 const { md: trimmed, dropped } = dropParagraphs(serialize(source), first.mentions)
 const reread = parse(trimmed)
 if (!reread.trip) die(formatDiagnostics(planLabel(SHOWCASE_ID), reread.diagnostics))
-const artifacts = publicPlan(reread.trip, { geometry: readGeometry(src, id), label: SHOWCASE_ID })
+const artifacts = publicPlan(reread.trip, { geometry: readGeometry(src, id), label: SHOWCASE_ID, fromProfile: read.fromProfile })
 if (artifacts.problem) die(artifacts.problem)
 
 writeDataFile(DEFAULT_DATA_DIR, join(SHOWCASE_ID, PLAN_FILE), artifacts.md)

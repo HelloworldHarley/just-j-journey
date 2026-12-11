@@ -2,6 +2,7 @@
  * 数据目录的布局 —— 文件叫什么、站点上的路径怎么拼。浏览器（数据源）、vite 插件、CLI 与 @jjj/datadir 共用这一份。
  *
  *   <数据目录>/space.md             名片（+ 头像、打赏二维码，路径相对它）
+ *   <数据目录>/profile.md           个人信息库（常用住址……）：只给本人与 agent，永不进任何产物或应答
  *   <数据目录>/manifest.json        data:check 生成：入册的行程
  *   <数据目录>/<id>/plan.md         行程；<id> 就是目录名，frontmatter 的 id 必须与它一致
  *   <数据目录>/<id>/geometry.json   enrich 的路网缓存（可选）
@@ -14,6 +15,7 @@ export const GEOMETRY_FILE = 'geometry.json'
 export const CALENDAR_FILE = 'calendar.ics'
 export const MANIFEST_FILE = 'manifest.json'
 export const SPACE_FILE = 'space.md'
+export const PROFILE_FILE = 'profile.md'
 
 /** 站点上数据目录的位置，相对 BASE_URL */
 export const SITE_DATA_DIR = 'data'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { geocodeQueries, judgeHit, viewboxOf } from './geocode.ts'
+import { cityOf, geocodeQueries, judgeAddressHit, judgeHit, viewboxOf } from './geocode.ts'
 
 describe('geocodeQueries：从最全到最短', () => {
   it('en 里有门牌：整串之后先按门牌查，再退回按店名查', () => {
@@ -80,5 +80,38 @@ describe('viewboxOf：给 Nominatim 的软偏置窗口', () => {
 
   it('没坐标的地点不参与', () => {
     expect(viewboxOf([{ coord: null, category: 'sight' }])).toBeNull()
+  })
+})
+
+describe('cityOf：Nominatim 地址明细里的城市名', () => {
+  it('依次取 city、town、village、hamlet、municipality', () => {
+    expect(cityOf({ city: '甲城', town: '乙镇', county: '丙县' })).toBe('甲城')
+    expect(cityOf({ town: '乙镇', village: '丁村' })).toBe('乙镇')
+    expect(cityOf({ village: '丁村', hamlet: '戊屯' })).toBe('丁村')
+    expect(cityOf({ hamlet: '戊屯', municipality: '己市' })).toBe('戊屯')
+    expect(cityOf({ municipality: '己市', county: '丙县' })).toBe('己市')
+  })
+  it('都没有、或没有明细：null', () => {
+    expect(cityOf({ county: '丙县', state: '庚省' })).toBeNull()
+    expect(cityOf(undefined)).toBeNull()
+  })
+})
+
+// 信息库住址按门牌查：不报「没有 en」、不报「按店名查到」、没有地点框 —— 只剩落点粗不粗
+describe('judgeAddressHit：按门牌查到的结果可不可信', () => {
+  const ADDRESS = '1 Example Rd, Springfield'
+  it('落到门牌（结果带门牌号）：可信', () => {
+    expect(judgeAddressHit(ADDRESS, { addresstype: 'building', houseNumber: true })).toBe('')
+  })
+  it('只匹配到行政区划中心：提醒', () => {
+    expect(judgeAddressHit(ADDRESS, { addresstype: 'city', houseNumber: false })).toBe('⚠ 只匹配到 city 中心')
+  })
+  it('结果里没有门牌号（只落在街道上）：提醒', () => {
+    expect(judgeAddressHit(ADDRESS, { addresstype: 'road', houseNumber: false })).toBe('⚠ 结果里没有门牌号，可能只落在街道上')
+  })
+  it('与 judgeHit 的口径一致：这组入参下 judgeHit 只会报行政区划那一条', () => {
+    for (const addresstype of ['building', 'city', 'road', undefined]) {
+      expect(judgeHit({ place: { nameEn: ADDRESS }, query: ADDRESS, queries: [ADDRESS], addresstype, inBox: null })).toBe(addresstype === 'city' ? '⚠ 只匹配到 city 中心' : '')
+    }
   })
 })

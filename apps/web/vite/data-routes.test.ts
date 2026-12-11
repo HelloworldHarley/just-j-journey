@@ -72,8 +72,9 @@ describe('dataRoute（分派）', () => {
       expect(dataRoute(pub(), normalizeUrlPath(raw)!)?.status, raw).toBe(404)
     }
   })
-  it('完整版、仓库内的数据目录：目录内交给 vite（null），越界 404，别的路径不归我们管', () => {
-    expect(dataRoute(full(), '/data/pub/plan.md')).toBeNull()
+  it('完整版、仓库内的数据目录：行程的 plan.md 由我们答（servedPlan），其余目录内交给 vite（null），越界 404，别的路径不归我们管', () => {
+    expect(dataRoute(full(), '/data/pub/plan.md')).toMatchObject({ status: 200, body: tripAt('pub', 'public') })
+    expect(dataRoute(full(), '/data/pub/calendar.ics')).toBeNull()
     // 纵深防御：就算有人绕过 normalizeUrlPath 直接喂进来，insideDir 也拒掉
     expect(dataRoute(full(), '/data/../../etc/passwd')?.status).toBe(404)
     // 正常路径：规范化之后已经不在 /data/ 下了，不归我们管
@@ -98,6 +99,57 @@ describe('dataRoute（分派）', () => {
   it('公开版的 dev 服务器上没有写端点', () => {
     expect(isVisibilityCall(full(), '/api/visibility')).toBe(true)
     expect(isVisibilityCall(pub(), '/api/visibility')).toBe(false)
+  })
+})
+
+/**
+ * 个人信息库：完整版 dev 答补全后的 plan.md，profile.md 本身两种模式、仓库内外都是 404。
+ * 没引用信息库的行程与磁盘上逐字节相同。全部虚构值
+ */
+describe('dataRoute：个人信息库', () => {
+  const ADDRESS = '虚构路 1 号'
+  const PROFILE = ['```profile-places', '- name: 家', `  address: ${ADDRESS}`, '  city: 甲城', '  coord: 30.5678, 120.1234', '  city_coord: 30.4871, 120.0512', '```', ''].join('\n')
+  const homeText = setFrontmatterScalar(tripAt('home', null), 'home', '家')
+  let p: string
+  beforeAll(() => {
+    p = tempTree('routes-profile', {
+      'profile.md': PROFILE,
+      'alias.md': { link: 'profile.md' },
+      'home/plan.md': homeText,
+      'pub/plan.md': tripAt('pub', 'public'),
+      'space.md': '---\nname: 测试\n---\n',
+      'pubhome/plan.md': readFileSync(join(import.meta.dirname, '../../../packages/tripmd/test/fixtures/profile-home.md'), 'utf8').replace('id: t\n', 'id: pubhome\n'),
+    })
+  })
+  afterAll(() => removeTrees(p))
+  const at = (external: boolean, publicMode = false): DataServer => ({ root: p, publicMode, external, base: '/' })
+
+  for (const external of [false, true]) {
+    it(`完整版（${external ? '仓库外' : '仓库内'}）：引用了信息库的行程答补全版（不含门牌），没引用的逐字节不变`, () => {
+      const r = dataRoute(at(external), '/data/home/plan.md')!
+      expect(r.status).toBe(200)
+      expect(body(r)).toContain('家（甲城）')
+      expect(body(r)).not.toContain(ADDRESS)
+      expect(body(dataRoute(at(external), '/data/pub/plan.md')!)).toBe(tripAt('pub', 'public'))
+      expect(dataRoute(at(external), '/data/nope/plan.md')?.status).toBe(404)
+    })
+    it(`完整版（${external ? '仓库外' : '仓库内'}）：profile.md 404 —— 大小写换了、经符号链接也一样`, () => {
+      for (const rel of ['profile.md', 'PROFILE.md', 'alias.md']) expect(dataRoute(at(external), `/data/${rel}`)?.status, rel).toBe(404)
+    })
+  }
+  it('完整版其余文件行为不变：仓库外直出，仓库内交给 vite', () => {
+    expect(dataRoute(at(true), '/data/space.md')?.status).toBe(200)
+    expect(dataRoute(at(false), '/data/space.md')).toBeNull()
+  })
+  it('公开版：引用信息库的公开行程，家钉在城市中心，门牌与精确坐标都不在', () => {
+    const r = dataRoute(at(false, true), '/data/pubhome/plan.md')!
+    expect(r.status).toBe(200)
+    expect(body(r)).toContain('家（甲城）')
+    expect(body(r)).toContain('coord: 30.5, 120.1')
+    expect(body(r)).not.toMatch(/虚构路 1 号|30\.5678|120\.1234/)
+  })
+  it('公开版：profile.md 404', () => {
+    for (const rel of ['profile.md', 'alias.md']) expect(dataRoute(at(false, true), `/data/${rel}`)?.status, rel).toBe(404)
   })
 })
 

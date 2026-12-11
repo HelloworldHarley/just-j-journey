@@ -14,6 +14,7 @@ import {
   type Leg,
   type Moment,
   type Place,
+  type ProfilePlace,
   type Reference,
   type Rental,
   type Stay,
@@ -249,6 +250,8 @@ interface PlaceCtx extends PrivacyCtx {
   name: string
   /** `publicDecimals` */
   decimals: number | null
+  /** 信息库住址的城市中心（city_coord）：公开版把家钉在这里，而不是门口坐标的模糊值；不是信息库住址或没查到时为 null */
+  publicAt: [number, number] | null
 }
 
 const PLACE: Policy<Place, PlaceCtx> = {
@@ -257,7 +260,7 @@ const PLACE: Policy<Place, PlaceCtx> = {
   nameEn: privateSecret, // en 常常就是门牌
   coord: (v, c) => {
     if (c.decimals === null || !v) return v
-    const out = blurCoord(v, c.decimals)
+    const out = blurCoord(c.publicAt ?? v, c.decimals)
     // 原值与两位小数写法都算敏感 —— 除非它就是公开出去的那个值（民宿的两位小数；一份本来就是公开版的行程再过一遍）
     const key = (x: [number, number]) => `${x[0]},${x[1]}`
     const forms = new Map([v, blurCoord(v, 2)].map((x) => [key(x), x]))
@@ -396,6 +399,8 @@ interface TripCtx extends Ctx {
   connections: ReadonlySet<string>
   /** 落在家门口那头的接驳卡（事件 id） */
   homeCards: ReadonlySet<string>
+  /** 从个人信息库补出来的地点（地点 id → 条目） */
+  fromProfile: ReadonlyMap<string, ProfilePlace>
 }
 
 const TRIP: Policy<Trip, TripCtx> = {
@@ -430,13 +435,32 @@ const TRIP: Policy<Trip, TripCtx> = {
   stays: (ss, c) => ss.map((s) => StaySchema.parse(apply(s, STAY, { ...c, where: `住宿「${s.what}」`, private: c.privateStays.has(s.what) }))),
   rentals: (rs, c) => rs.map((r) => RentalSchema.parse(apply(r, RENTAL, { ...c, where: `租车「${r.what}」` }))),
   // 每个地点都先过表（没人引用的民宿，门牌照样进黑名单）；哪些发出去，等整份抹完按公开版的引用定（sanitize）
-  places: (ps, c) => ps.map((p) => PlaceSchema.parse(apply(p, PLACE, { ...c, where: `地点「${p.name}」`, private: isPrivatePlace(p), decimals: publicDecimals(p), name: p.name }))),
+  places: (ps, c) =>
+    ps.map((p) =>
+      PlaceSchema.parse(
+        apply(p, PLACE, {
+          ...c,
+          where: `地点「${p.name}」`,
+          private: isPrivatePlace(p),
+          decimals: publicDecimals(p),
+          name: p.name,
+          publicAt: c.fromProfile.get(p.id)?.cityCoord ?? null,
+        }),
+      ),
+    ),
   days: (days, c) => days.map((d) => DaySchema.parse(apply(d, DAY, { ...c, where: `Day ${d.index}`, day: d }))),
   reference: subs(REFERENCE),
 }
 
-export function sanitize(trip: Trip): Sanitized {
+/**
+ * `fromProfile`：从个人信息库补出来的地点（解析结果的同名字段）。它们公开版钉在城市中心（PLACE 的 coord），
+ * 门牌不在行程里，但同样进黑名单 —— 作者在正文或别的字段里顺手写了门牌，要被抹净断言抓到
+ */
+export function sanitize(trip: Trip, fromProfile: ReadonlyMap<string, ProfilePlace> = new Map()): Sanitized {
   const secrets: Secret[] = []
+  for (const entry of fromProfile.values()) {
+    if (entry.address) secrets.push({ kind: 'text', value: entry.address, source: `信息库「${entry.name}」 · address` })
+  }
   const privatePlaces = new Set(trip.places.filter(isPrivatePlace).map((p) => p.id))
   const out = TripSchema.parse(
     apply(trip, TRIP, {
@@ -447,6 +471,7 @@ export function sanitize(trip: Trip): Sanitized {
       privateStays: privateStaysOf(trip, privatePlaces),
       connections: connectionNames(trip),
       homeCards: new Set(connectionCards(trip).flatMap((c) => (c.end === 'home' ? [c.event.id] : []))),
+      fromProfile,
     }),
   )
   // 没人引用的地点不发 —— 按公开版自己的引用算：家门口的接驳卡不再指向那个机场，只被它们引用的地点也就不发了

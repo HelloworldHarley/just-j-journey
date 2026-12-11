@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import type { ProfilePlace, Trip } from '@jjj/schema'
 import { parse } from '../src/parse.ts'
-import { routableLegs } from '../src/geometry.ts'
+import { routableLegs, routeKey } from '../src/geometry.ts'
 import { publicPlan } from '../src/public.ts'
 import { sanitize } from '../src/sanitize.ts'
 import { serialize } from '../src/serialize.ts'
@@ -206,5 +207,79 @@ describe('publicPlan', () => {
     const p = publicPlan(trip(fuzzy))
     expect(p.trip!.days[0]!.events[0]!.placeId).not.toBeNull()
     expect(p.reminders).toContainEqual(expect.stringContaining('Day 1「去机场」分不清在长途「去程」的哪一端'))
+  })
+})
+
+/**
+ * 个人信息库补出来的住址（`home: 家` → 「家（甲城）」）：公开版钉在城市中心（city_coord 取 1 位小数），
+ * 精确坐标与门牌进黑名单，家那几段的真实路线被过滤。全部虚构值
+ */
+describe('publicPlan：信息库住址', () => {
+  const ADDRESS = '虚构路 1 号'
+  const ENTRY: ProfilePlace = { name: '家', address: ADDRESS, city: '甲城', coord: [120.1234, 30.5678], cityCoord: [120.0512, 30.4871] }
+  const HOME_TRIP = readFileSync(join(__dirname, 'fixtures/profile-home.md'), 'utf8')
+  const read = (src = HOME_TRIP, entry = ENTRY) => {
+    const r = parse(src, { profile: { places: [entry] } })
+    expect(r.trip, JSON.stringify(r.diagnostics)).not.toBeNull()
+    return r
+  }
+  const homeOf = (t: Trip) => t.places.find((p) => p.id === t.home)
+
+  it('公开版坐标 = city_coord 取 1 位小数；名字「家（甲城）」照发；精确坐标两种写法进黑名单', () => {
+    const r = read()
+    const out = publicPlan(r.trip!, { fromProfile: r.fromProfile })
+    expect(out.problem).toBeNull()
+    expect(homeOf(out.trip!)).toMatchObject({ name: '家（甲城）', coord: [120.1, 30.5], category: 'home' })
+    const { secrets } = sanitize(r.trip!, r.fromProfile)
+    const coords = secrets.flatMap((s) => (s.kind === 'coord' ? [s.coord] : []))
+    expect(coords).toEqual(expect.arrayContaining([[120.1234, 30.5678], [120.12, 30.57]]))
+    expect(out.md).not.toContain('30.5678')
+  })
+
+  it('没有 city_coord：退回精确坐标取 1 位小数', () => {
+    const r = read(HOME_TRIP, { ...ENTRY, cityCoord: null })
+    expect(homeOf(publicPlan(r.trip!, { fromProfile: r.fromProfile }).trip!)!.coord).toEqual([120.1, 30.6])
+  })
+
+  it('门牌进黑名单：正文写了门牌 → warning；结构字段写了 → fatal', () => {
+    const inProse = read(HOME_TRIP + `\n早上从${ADDRESS}出门。\n`)
+    const prose = publicPlan(inProse.trip!, { fromProfile: inProse.fromProfile })
+    expect(prose.problem).toBeNull()
+    expect(prose.warnings.map((l) => l.value)).toContain(ADDRESS)
+    const inField = read(edit(HOME_TRIP, 'place: 码头\n', `place: 码头\nnotes:\n  - 门口是${ADDRESS}\n`))
+    const field = publicPlan(inField.trip!, { fromProfile: inField.fromProfile })
+    expect(field.fatal.map((l) => l.value)).toContain(ADDRESS)
+    expect(field.problem).not.toBeNull()
+  })
+
+  it('幂等：publicPlan(publicPlan(x).trip) 文本不变，城市中心不再漂移', () => {
+    const r = read()
+    const once = publicPlan(r.trip!, { fromProfile: r.fromProfile })
+    const twice = publicPlan(once.trip!)
+    expect(twice.fatal).toEqual([])
+    expect(twice.md).toBe(once.md)
+  })
+
+  it('条目还没查：公开版照发「家」，无坐标，problem 为 null', () => {
+    const r = read(HOME_TRIP, { name: '家', address: ADDRESS, coord: null, cityCoord: null })
+    const out = publicPlan(r.trip!, { fromProfile: r.fromProfile })
+    expect(out.problem).toBeNull()
+    expect(homeOf(out.trip!)).toMatchObject({ name: '家', coord: null })
+  })
+
+  it('家那几段的路网在公开版被过滤：按精确坐标存的记录对不上城市中心', () => {
+    const r = read()
+    const t = r.trip!
+    const home = homeOf(t)!
+    const leg = t.days[0]!.legs.find((l) => l.from === home.id)!
+    const dock = t.places.find((p) => p.name === '码头')!
+    const key = routeKey(leg.mode, leg.from!, leg.to!)
+    const geometry = { version: 1, routes: { [key]: { poly: '_p~iF~ps|U_ulLnnqC', from: home.coord, to: dock.coord } } }
+    // 同一份路网，不当信息库住址（城市中心）处理时这条对得上 —— 证明它被丢掉是因为坐标换了
+    const asInline = publicPlan({ ...t, places: t.places.map((p) => (p.id === home.id ? { ...p, coord: [120.1, 30.6] as [number, number] } : p)) }, {
+      geometry: { version: 1, routes: { [key]: { poly: '_p~iF~ps|U_ulLnnqC', from: [120.1, 30.6], to: dock.coord } } },
+    })
+    expect(asInline.geometry).not.toBeNull()
+    expect(publicPlan(t, { geometry, fromProfile: r.fromProfile }).geometry).toBeNull()
   })
 })

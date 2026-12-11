@@ -70,11 +70,12 @@ export interface RouteNeed {
  *
  * 三种排除都是「算不出来」而不是「懒得算」：不在 `ROUTE_PROFILE` 里的方式
  * （轨道 / 公交 / 轮渡 / 飞行）没有公开线路几何；端点缺坐标无从算起；
- * 首尾同点没有路可言。第四种是「不许算」：一端是住宅（`isHome`）的段不发 ——
- * 家的精确坐标不出本机（Harley 2026-12-09），这几段在地图上画虚线。**一段 leg 一条**，同一对地点在不同天重复出现会重复计数，
- * 请求前由调用方按 key 去重即可。
+ * 首尾同点没有路可言。第四种是「不许算」：一端是住宅（`isHome`）的段不发 —— 行程里内联的家（朋友家钉在市中心，
+ * 算出来的路是假的）这几段在地图上画虚线。例外是 `exactHomes`：个人信息库补出来的住址（解析结果的 fromProfile），
+ * 坐标是工具按门牌查的门口位置，完整版画真实道路（Harley 2026-12-10）；公开版里它换成城市中心，路线对不上自然被过滤。
+ * **一段 leg 一条**，同一对地点在不同天重复出现会重复计数，请求前由调用方按 key 去重即可。
  */
-export function routableLegs(trip: Trip): RouteNeed[] {
+export function routableLegs(trip: Trip, exactHomes: ReadonlySet<string> = new Set()): RouteNeed[] {
   const byId = new Map(trip.places.map((p) => [p.id, p]))
   const out: RouteNeed[] = []
   for (const day of trip.days) {
@@ -83,7 +84,7 @@ export function routableLegs(trip: Trip): RouteNeed[] {
       const from = byId.get(leg.from)
       const to = byId.get(leg.to)
       if (!from?.coord || !to?.coord) continue
-      if (isHome(from) || isHome(to)) continue
+      if ((isHome(from) && !exactHomes.has(from.id)) || (isHome(to) && !exactHomes.has(to.id))) continue
       if (sameCoord(from.coord, to.coord)) continue
       out.push({ key: routeKey(leg.mode, leg.from, leg.to), mode: leg.mode, from, to })
     }
@@ -147,13 +148,14 @@ function* matchRoutes(trip: Trip, doc: GeometryDoc): Generator<RouteMatch> {
  * 把 geometry.json 并进 `trip.days[].legs[].geometry`（**就地改**）。
  *
  * 契约：**任何异常都只意味着「这段没有真路」**，绝不抛。整份文档不可用时返回 null，
- * 调用方照常拿着 trip 走 —— 地图画它一直在画的直连虚线。
+ * 调用方照常拿着 trip 走 —— 地图画它一直在画的直连虚线。`exactHomes` 只影响分母（同 routableLegs）：
+ * 浏览器拿不到它，信息库住址那几段照样填上，只是 dev 控制台的「x/y 条生效」少数了几段
  */
-export function mergeGeometry(trip: Trip, raw: unknown): MergeReport | null {
+export function mergeGeometry(trip: Trip, raw: unknown, exactHomes: ReadonlySet<string> = new Set()): MergeReport | null {
   const doc = asGeometryDoc(raw)
   if (!doc) return null
   const claimed = new Set<string>()
-  const report: MergeReport = { needed: routableLegs(trip).length, used: 0, stale: 0, broken: 0, orphan: 0 }
+  const report: MergeReport = { needed: routableLegs(trip, exactHomes).length, used: 0, stale: 0, broken: 0, orphan: 0 }
   for (const m of matchRoutes(trip, doc)) {
     claimed.add(m.key)
     report[m.status]++

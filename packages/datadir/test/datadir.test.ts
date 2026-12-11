@@ -16,9 +16,11 @@ import {
   planFile,
   readGeometry,
   readManifestIds,
+  readProfile,
   readSpace,
   readTrip,
   scanEntries,
+  servedPlan,
   spaceAssetProblems,
   strayDirs,
   tripDirs,
@@ -248,5 +250,59 @@ describe('写与拷', () => {
     expect(isDefaultDataDir(DEFAULT_DATA_DIR + sep)).toBe(true)
     expect(isDefaultDataDir(join(DEFAULT_DATA_DIR, '..', 'data'))).toBe(true)
     expect(isDefaultDataDir(root)).toBe(false)
+  })
+})
+
+/**
+ * 个人信息库：数据目录根的 profile.md。行程按名字引用它的住址（`home: 家`），读行程时补全；
+ * 完整站拿到的是补全后的 plan.md（不含门牌），profile.md 本身永不进产物。全部虚构值
+ */
+describe('个人信息库（profile.md）', () => {
+  const ADDRESS = '虚构路 1 号'
+  const PROFILE = ['```profile-places', '- name: 家', `  address: ${ADDRESS}`, '  city: 甲城', '  coord: 30.5678, 120.1234', '```', ''].join('\n')
+  /** 一份引用信息库「家」的行程：frontmatter 加一行 home */
+  const withHome = (id: string): string => planOf(id).replace('\n---\n', '\nhome: 家\n---\n')
+  let p: string
+  beforeAll(() => {
+    p = tempTree('profile', {
+      'profile.md': PROFILE,
+      'uses/plan.md': withHome('uses'),
+      'plain/plan.md': planOf('plain'),
+      'broken/plan.md': '---\nid: broken\nhome: 家\n---\n',
+      'alias.md': { link: 'profile.md' }, // 指向 profile.md 的链接：名字正常，真实位置就是它
+      'nested/profile.md': '只是行程目录外的一个同名文件，不是信息库',
+    })
+  })
+  afterAll(() => removeTrees(p))
+
+  it('readProfile：有就解析，没有就 null', () => {
+    expect(readProfile(p)?.profile?.places.map((e) => e.name)).toEqual(['家'])
+    expect(readProfile(root)).toBeNull()
+  })
+  it('readTrip 用数据目录里的 profile.md 补全家', () => {
+    const r = readTrip(p, 'uses')!
+    const home = r.trip!.places.find((x) => x.id === r.trip!.home)
+    expect(home).toMatchObject({ name: '家（甲城）', coord: [120.1234, 30.5678], category: 'home' })
+    expect([...r.fromProfile.keys()]).toEqual([home!.id])
+  })
+  it('servedPlan：引用了信息库 → 补全文本（不含门牌）；没引用 → 与文件逐字节相同；解析失败 → 原文；没有文件 → null', () => {
+    const served = servedPlan(p, 'uses')!
+    expect(served).toContain('家（甲城）')
+    expect(served).toContain('30.5678, 120.1234')
+    expect(served).not.toContain(ADDRESS)
+    expect(servedPlan(p, 'plain')).toBe(planOf('plain'))
+    expect(servedPlan(p, 'broken')).toBe('---\nid: broken\nhome: 家\n---\n')
+    expect(servedPlan(p, 'nope')).toBeNull()
+  })
+  it('copyDataTree 不拷 profile.md（指向它的符号链接也不拷）；行程的 plan.md 拷补全版', () => {
+    const out = tempTree('copy-profile-out')
+    copyDataTree(p, out)
+    expect(existsSync(join(out, 'profile.md'))).toBe(false)
+    expect(existsSync(join(out, 'alias.md'))).toBe(false)
+    expect(existsSync(join(out, 'nested', 'profile.md'))).toBe(true)
+    expect(readFileSync(join(out, 'uses', 'plan.md'), 'utf8')).toBe(servedPlan(p, 'uses'))
+    expect(readFileSync(join(out, 'plain', 'plan.md'), 'utf8')).toBe(planOf('plain'))
+    for (const f of ['uses/plan.md', 'plain/plan.md', 'broken/plan.md']) expect(readFileSync(join(out, f), 'utf8'), f).not.toContain(ADDRESS)
+    removeTrees(out)
   })
 })

@@ -1,7 +1,9 @@
 import { DiagnosticBag } from './diagnostics.ts'
 import { frontmatterEnd, lex, splitLines } from './lexer.ts'
-import { asRecord, isWritten, type Cursor, type Rec } from './read.ts'
+import { PROFILE_PLACES_BLOCK } from './profile.ts'
+import { asRecord, isWritten, yamlOf, type Cursor, type Rec } from './read.ts'
 import { scanSections } from './sections.ts'
+import { scalar } from './serialize.ts'
 import { formatLatLng, placeKey } from './values.ts'
 
 /**
@@ -100,5 +102,70 @@ export function setPlaceCoords(md: string, wanted: readonly PlaceCoord[]): { md:
 
   // 从后往前插，前面记录的行号才不会被移动
   for (const p of inserts.sort((a, b) => b.after - a.after)) lines.splice(p.after, 0, p.text)
+  return { md: lines.join(eol), skipped }
+}
+
+/** 一条信息库住址查到的东西：城市名、门口坐标、城市中心（坐标都是 [lng, lat]）。城市没查到时后两样为 null，不写 */
+export interface ProfileGeo {
+  name: string
+  coord: [number, number]
+  city: string | null
+  cityCoord: [number, number] | null
+}
+
+/**
+ * 把查到的城市、门口坐标、城市中心写回 profile.md（`enrich --profile --apply`）—— 与 setPlaceCoords 同一种定点改写。
+ *
+ * 记录按解析器的方式找：只看 `profile-places` 块，名字按 `placeKey` 比、同名取第一条。
+ * 插在 `address` 的值之后，没有 address 就插在 `name` 之后，顺序 city / coord / city_coord，缩进与这条记录的键对齐。
+ * 已经写了的字段一个不覆盖（作者手改过的城市名、坐标是他的决定），跳过并说明；找不到、一行写完的 `{…}` 整条跳过
+ */
+export function setProfileGeo(md: string, wanted: readonly ProfileGeo[]): { md: string; skipped: { name: string; why: string }[] } {
+  const records: { rec: Rec; at: Cursor; name: string | undefined }[] = []
+  for (const t of lex(md)) {
+    if (t.kind !== 'fence' || t.info !== PROFILE_PLACES_BLOCK) continue
+    const block = yamlOf(new DiagnosticBag(), t.line, t.content, t.info)
+    if (!Array.isArray(block.value)) continue
+    block.value.forEach((item, i) => {
+      const rec = asRecord(item)
+      if (!rec) return
+      const at = block.cursor.child(i)
+      const raw = rec['name']
+      const name = typeof raw === 'number' ? (at.child('name').source() ?? String(raw)) : isWritten(raw) ? String(raw) : undefined
+      records.push({ rec, at, name })
+    })
+  }
+
+  const { lines, eol } = linesOf(md)
+  const inserts: { after: number; text: string[] }[] = []
+  const skipped: { name: string; why: string }[] = []
+  for (const w of wanted) {
+    const hit = records.find((r) => r.name !== undefined && placeKey(r.name) === placeKey(w.name))
+    if (!hit) {
+      skipped.push({ name: w.name, why: '在 profile-places 里找不到同名记录' })
+      continue
+    }
+    const text = lines[hit.at.lineOf('name') - 1] ?? ''
+    const col = text.search(/\bname\s*:/)
+    if (col < 0 || text.slice(0, col).includes('{')) {
+      skipped.push({ name: w.name, why: '这条是一行写完的 {…}，没法另起一行' })
+      continue
+    }
+    const fields: [key: string, value: string | null][] = [
+      ['city', w.city === null ? null : scalar(w.city)],
+      ['coord', formatLatLng(w.coord)],
+      ['city_coord', w.cityCoord === null ? null : formatLatLng(w.cityCoord)],
+    ]
+    const add: string[] = []
+    for (const [key, value] of fields) {
+      if (value === null) continue
+      if (isWritten(hit.rec[key])) skipped.push({ name: w.name, why: `已经有 ${key} 了，保留原值` })
+      else add.push(`${' '.repeat(col)}${key}: ${value}`)
+    }
+    if (add.length > 0) inserts.push({ after: hit.at.lastLineOf(isWritten(hit.rec['address']) ? 'address' : 'name'), text: add })
+  }
+
+  // 从后往前插，前面记录的行号才不会被移动
+  for (const p of inserts.sort((a, b) => b.after - a.after)) lines.splice(p.after, 0, ...p.text)
   return { md: lines.join(eol), skipped }
 }

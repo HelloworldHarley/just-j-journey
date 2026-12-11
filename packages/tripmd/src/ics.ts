@@ -10,7 +10,7 @@ import {
 } from '@jjj/schema'
 import { roundMoneyText } from './cost.ts'
 import { BOOKING_LABEL, POINT_MIN, bookingState, isAllDay, isPeriod, isTentative, timeLabel } from './event.ts'
-import { legsOf } from './resolve.ts'
+import { isHome, legsOf } from './resolve.ts'
 import { addDays, formatDurationZh, formatLatLng, formatMinutes, placeQuery, splitMinute } from './values.ts'
 
 /**
@@ -152,7 +152,8 @@ function eventBlock(
   const loc = locationOf(place)
   if (loc) {
     push(L, 'LOCATION', esc(loc))
-    if (place?.coord) push(L, 'GEO', formatLatLng(place.coord, ';'))
+    // 住宅不写 GEO：订阅链接不在 Access 后面（旅伴、Apple / Google 的服务器都拿得到），门口坐标不跟着日历走
+    if (place?.coord && !isHome(place)) push(L, 'GEO', formatLatLng(place.coord, ';'))
   }
 
   const desc = describeEvent(day, ev, places)

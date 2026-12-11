@@ -5,7 +5,10 @@
  *   pnpm enrich <dir>                    算路线，写 <dir>/geometry.json（需 ORS_API_KEY）
  *   pnpm enrich <dir> --geocode          查缺坐标，打印清单、存一份待过目的清单，**不写 plan.md**
  *   pnpm enrich <dir> --geocode --apply  你过目之后，把**那份清单**写回 plan.md（不再重新查）
+ *   pnpm enrich --profile                按门牌查个人信息库（profile.md）里缺坐标的住址：门口坐标、城市名、城市中心，存清单待过目
+ *   pnpm enrich --profile --apply        把过目过的那份写回 profile.md（不再重新查）
  *
+ * 信息库与行程分开查：行程的 --geocode 永远不碰 profile.md（它不按行程范围找，门牌也只在你点头时才发出去）。
  * 两条硬规矩：
  *
  * 1. **plan.md 是唯一真相**，geometry.json 只是派生缓存。每条路线记录都带上算它时
@@ -19,21 +22,25 @@ import { TRANSPORTS, type Place, type TransportMode, type Trip } from '@jjj/sche
 import {
   GEOMETRY_FILE,
   PLAN_FILE,
+  PROFILE_FILE,
   ROUTE_PROFILE,
   filterGeometry,
   formatDiagnostics,
   formatLatLng,
   missingCoords,
   parse,
+  parseProfile,
   planLabel,
   routableLegs,
   serializeGeometry,
   setPlaceCoords,
+  setProfileGeo,
   type GeometryRecord,
+  type ProfileGeo,
 } from '@jjj/tripmd'
-import { TOOL_ROOT, dataDir, isDefaultDataDir, planFile, readGeometry, readTrip, writeDataFile } from '@jjj/datadir'
+import { TOOL_ROOT, dataDir, insideDir, isDefaultDataDir, planFile, readGeometry, readProfile, readTrip, writeDataFile } from '@jjj/datadir'
 import { bold, die, dim, green, parseArgs, red, sleep, yellow } from './lib/cli.ts'
-import { geocodeQueries, judgeHit, viewboxOf } from './lib/geocode.ts'
+import { cityOf, geocodeQueries, judgeAddressHit, judgeHit, viewboxOf } from './lib/geocode.ts'
 
 const DATA = dataDir()
 if (!isDefaultDataDir(DATA)) console.log(dim(`数据目录 ${DATA}`))
@@ -59,9 +66,29 @@ function secret(name: string): string | undefined {
 
 // ── 入口 ────────────────────────────────────────────────────────
 
-const args = parseArgs({ flags: ['--geocode', '--apply'] })
+const args = parseArgs({ flags: ['--geocode', '--apply', '--profile'] })
 const dir = args.positional[0]
-if (!dir) die('用法：pnpm enrich <行程目录> [--geocode] [--apply]')
+
+/** 坐标取四位小数（约 10 米）—— 打印给人看的与写进 plan.md / profile.md 的是同一个值 */
+const coordOf = (h: { lat: number; lng: number }): [number, number] => [Number(h.lng.toFixed(4)), Number(h.lat.toFixed(4))]
+
+/** 信息库的过目清单。行程 id 里不会有 `.`，与行程的 `.geocode/<dir>.json` 撞不上 */
+const PROFILE_REVIEW_FILE = join(TOOL_ROOT, '.geocode', `${PROFILE_FILE}.json`)
+
+/** 查询失败的原因里会带着查询词（就是门牌）—— 只说是哪一类 */
+const safeWhy = (why: string): string => (why.startsWith('HTTP') ? why : why.startsWith('没查到') ? '没查到' : '网络出错')
+
+// 个人信息库走自己的一条路，不读任何行程；放在行程的加载之前（它会因为没给目录而退出）。
+// 它用到的 const 都在这一行之上（顶层 await 先于下方的 const 初始化）
+if (args.flag('--profile')) {
+  if (dir !== undefined) die('--profile 查的是数据目录根的个人信息库，不带行程目录：pnpm enrich --profile [--apply]')
+  if (args.flag('--geocode')) die('--profile 本身就是查坐标，不和 --geocode 连用：pnpm enrich --profile [--apply]')
+  if (args.flag('--apply')) applyProfile()
+  else await geocodeProfile()
+  process.exit(0)
+}
+
+if (!dir) die('用法：pnpm enrich <行程目录> [--geocode] [--apply]　或　pnpm enrich --profile [--apply]')
 if (args.flag('--apply') && !args.flag('--geocode')) {
   die('--apply 只跟 --geocode 一起用（路线本来就直接写 geometry.json）')
 }
@@ -97,7 +124,8 @@ async function routes(trip: Trip): Promise<void> {
 
   // 该算哪些段是 tripmd 说了算（与 data:check 的分母同一个口径）；
   // 这里只按键去重 —— 同一对地点同一方式在别的天重复出现时只请求一次
-  const needs = routableLegs(trip)
+  // 信息库补出来的住址有门口的精确坐标，那几段可以算路；行程内联的家照旧不算
+  const needs = routableLegs(trip, new Set(read.fromProfile.keys()))
   const wanted = new Map<string, Want>()
   for (const n of needs) {
     wanted.set(n.key, {
@@ -198,9 +226,6 @@ type Reviewed = Omit<Hit, 'place'> & { name: string }
  */
 const REVIEW_FILE = join(TOOL_ROOT, '.geocode', `${dir}.json`)
 
-/** 坐标取四位小数（约 10 米）—— 打印给人看的与写进 plan.md 的是同一个值 */
-const coordOf = (h: { lat: number; lng: number }): [number, number] => [Number(h.lng.toFixed(4)), Number(h.lat.toFixed(4))]
-
 async function geocode(trip: Trip): Promise<void> {
   const missing = missingCoords(trip)
   if (missing.length === 0) {
@@ -285,18 +310,22 @@ interface NominatimHit {
   addresstype?: string
   category?: string
   type?: string
+  /** addressdetails=1 时才有：门牌号、街道、城市…… */
+  address?: Record<string, string>
 }
 
-/** 一次 Nominatim 查询。失败原因随结果带回来，由调用方统一打印 —— 免得报两遍 */
+/** 一次 Nominatim 查询。失败原因随结果带回来，由调用方统一打印 —— 免得报两遍。`details` = 要地址明细（信息库查城市名用） */
 async function search(
   query: string,
   box: [number, number, number, number] | null,
+  details = false,
 ): Promise<{ query: string; top: NominatimHit | null; why: string }> {
   const url = new URL('https://nominatim.openstreetmap.org/search')
   url.searchParams.set('q', query)
   url.searchParams.set('format', 'jsonv2')
   url.searchParams.set('limit', '1')
   if (box) url.searchParams.set('viewbox', box.join(','))
+  if (details) url.searchParams.set('addressdetails', '1')
 
   try {
     const res = await fetch(url, {
@@ -354,6 +383,122 @@ function writeCoords(hits: Reviewed[]): void {
   console.log(`\n${green('✓')} ${bold(label)} ${dim(`写入 ${written.length} 个 coord`)}`)
   for (const w of written) console.log(dim(`    ${w.name} coord: ${formatLatLng(w.coord)}`))
   console.log(dim(`\n接着算路线：pnpm enrich ${dir}`))
+}
+
+// ── 个人信息库（--profile）────────────────────────────────────────
+//
+// 范围是信息库里所有写了 address、还没有 coord 的住址，与哪份行程无关；不带地点框（从外地行程查自己的家，
+// 框只会把它判成「范围之外」）。每条查两次：门牌 → 门口坐标与地址明细里的城市名；「城市, 州, 国家」→ 城市中心。
+// 门牌只发给 Nominatim，不打印、不进清单：屏幕上只有条目名、城市和坐标。
+
+interface ProfileHit {
+  name: string
+  lat: number
+  lng: number
+  city: string | null
+  /** 城市中心；城市名没查到、或按城市名没查到时为 null */
+  cityLat: number | null
+  cityLng: number | null
+  doubt: string
+}
+
+async function geocodeProfile(): Promise<void> {
+  const file = readProfile(DATA) ?? die(`数据目录里没有 ${PROFILE_FILE} —— 个人信息库放在数据目录根（与 space.md 同级）`)
+  if (!file.profile || file.diagnostics.some((d) => d.severity === 'error')) {
+    console.error(formatDiagnostics(PROFILE_FILE, file.diagnostics))
+    die(`${PROFILE_FILE} 有错 —— 先修好（pnpm data:check 也会报）`)
+  }
+  const todo = file.profile.places.filter((e) => e.address !== undefined && e.coord === null)
+  if (todo.length === 0) {
+    rmSync(PROFILE_REVIEW_FILE, { force: true })
+    console.log(`${green('✓')} ${PROFILE_FILE} 没有缺坐标的条目`)
+    return
+  }
+  console.log(dim(`${todo.length} 条住址缺坐标，按门牌向 Nominatim 逐个查（不带地点框；每次间隔 1.2s；门牌不打印）…\n`))
+
+  const hits: ProfileHit[] = []
+  let first = true
+  for (const entry of todo) {
+    if (!first) await sleep(1200) // Nominatim 硬性限速 1 次/秒
+    first = false
+    const got = await search(entry.address!, null, true)
+    if (!got.top) {
+      console.log(`${red('✗')} ${bold(entry.name)} ${dim(safeWhy(got.why))}`)
+      continue
+    }
+    const details = got.top.address
+    const city = cityOf(details)
+    let center: NominatimHit | null = null
+    if (city) {
+      await sleep(1200)
+      const cityQuery = [city, details?.['state'], details?.['country']].filter(Boolean).join(', ')
+      center = (await search(cityQuery, null)).top
+    }
+    const hit: ProfileHit = {
+      name: entry.name,
+      lat: Number(got.top.lat),
+      lng: Number(got.top.lon),
+      city,
+      cityLat: center ? Number(center.lat) : null,
+      cityLng: center ? Number(center.lon) : null,
+      doubt: judgeAddressHit(entry.address!, { addresstype: got.top.addresstype, houseNumber: Boolean(details?.['house_number']) }),
+    }
+    hits.push(hit)
+    const cityCoord = hit.cityLat !== null && hit.cityLng !== null ? coordOf({ lat: hit.cityLat, lng: hit.cityLng }) : null
+    console.log(
+      `${hit.doubt ? yellow('⚠') : green('✓')} ${bold(entry.name)} ${dim(`城市 ${city ?? '没查到 —— 在 profile.md 里手填 city 与 city_coord'}`)}\n` +
+        `    门口 ${bold(formatLatLng(coordOf(hit)))}` +
+        (cityCoord ? dim(`   城市中心 ${formatLatLng(cityCoord)}`) : city ? yellow('   城市中心没查到') : '') +
+        (hit.doubt ? yellow(`   ${hit.doubt}`) : ''),
+    )
+  }
+
+  mkdirSync(join(TOOL_ROOT, '.geocode'), { recursive: true })
+  writeFileSync(PROFILE_REVIEW_FILE, JSON.stringify({ profile: insideDir(DATA, PROFILE_FILE), hits }, null, 2) + '\n')
+  console.log(
+    dim(
+      `\n${PROFILE_FILE} 没动。在地图上核对门口坐标后：pnpm enrich --profile --apply —— 写的就是上面这份，不再重新查\n` +
+        '（带 ⚠ 的多半偏了一条街或只落到城市中心，确认不了就自己在 profile.md 里填）',
+    ),
+  )
+}
+
+/** 把过目过的那份清单写回 profile.md。不联网 */
+function applyProfile(): void {
+  const path = insideDir(DATA, PROFILE_FILE)
+  let saved: { profile?: unknown; hits?: ProfileHit[] } | null = null
+  try {
+    saved = JSON.parse(readFileSync(PROFILE_REVIEW_FILE, 'utf8'))
+  } catch {
+    saved = null
+  }
+  // 清单是给这一份 profile.md 查的：换了数据目录（JJJ_DATA_DIR）就不能拿来用
+  if (!path || !saved || saved.profile !== path || !Array.isArray(saved.hits) || saved.hits.length === 0) {
+    die('没有这份 profile.md 过目过的清单 —— 先跑 pnpm enrich --profile，看过结果再 --apply')
+  }
+  const wanted: ProfileGeo[] = saved.hits.map((h) => ({
+    name: h.name,
+    coord: coordOf(h),
+    city: h.city,
+    cityCoord: h.cityLat !== null && h.cityLng !== null ? coordOf({ lat: h.cityLat, lng: h.cityLng }) : null,
+  }))
+  const before = readFileSync(path, 'utf8')
+  const { md: after, skipped } = setProfileGeo(before, wanted)
+  for (const s of skipped) console.log(yellow(`⚠ ${s.name}：${s.why}`))
+  if (after === before) die('没有一处可写')
+
+  // 解析器是唯一的验证器：过不了就不落盘
+  const check = parseProfile(after)
+  const bad = check.diagnostics.filter((d) => d.severity === 'error')
+  if (!check.profile || bad.length > 0) {
+    console.error(formatDiagnostics(PROFILE_FILE, bad))
+    die('写入后解析不过，已放弃（文件未改动）')
+  }
+  writeDataFile(DATA, PROFILE_FILE, after)
+  rmSync(PROFILE_REVIEW_FILE)
+  console.log(`\n${green('✓')} ${bold(PROFILE_FILE)} ${dim(`写回 ${wanted.length} 条住址`)}`)
+  for (const w of wanted) console.log(dim(`    ${w.name}：${w.city ?? '（城市没查到）'} · 门口 ${formatLatLng(w.coord)}`))
+  console.log(dim('\n用到它的行程，家那几段可以算路了：pnpm enrich <行程目录>'))
 }
 
 // ── 派活 ────────────────────────────────────────────────────────

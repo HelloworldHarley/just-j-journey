@@ -1,4 +1,4 @@
-import type { Trip } from '@jjj/schema'
+import type { ProfilePlace, Trip } from '@jjj/schema'
 import { formatDiagnostics, type Diagnostic } from './diagnostics.ts'
 import { filterGeometry, type GeometryDoc } from './geometry.ts'
 import { planLabel } from './layout.ts'
@@ -34,9 +34,18 @@ export interface PublicPlan {
   problem: string | null
 }
 
-export function publicPlan(source: Trip, opts: { geometry?: unknown; label?: string } = {}): PublicPlan {
+export interface PublicPlanOptions {
+  /** 完整版的路网缓存（geometry.json 的内容）：过滤后随公开版走 */
+  geometry?: unknown
+  /** 报错里怎么称呼这份行程，缺省是 id */
+  label?: string
+  /** 解析结果的 fromProfile：信息库住址钉在城市中心、门牌进黑名单 */
+  fromProfile?: ReadonlyMap<string, ProfilePlace>
+}
+
+export function publicPlan(source: Trip, opts: PublicPlanOptions = {}): PublicPlan {
   const label = opts.label ?? source.id
-  const { trip: redacted, secrets } = sanitize(source)
+  const { trip: redacted, secrets } = sanitize(source, opts.fromProfile)
   const md = serialize(redacted)
   const { trip, diagnostics } = parse(md)
   const leaks = trip ? findLeaks(trip, secrets) : []

@@ -8,7 +8,7 @@ start: 2026-11-20
 end: 2026-11-23
 travelers: 2
 currency: JPY
-home: 家（洛杉矶）
+home: 家
 visibility: public
 ---
 
@@ -177,9 +177,6 @@ visibility: public
   en: Mouriya Kobe Beef Sannomiya
   category: food
 - name: 朋友家（三宫）
-  category: home
-- name: 家（洛杉矶）
-  coord: 34.05, -118.25
   category: home
 - name: 神户机场海上码头
   en: Kobe Airport Bay Shuttle Terminal
@@ -577,7 +574,7 @@ icon: 🧪
 - **预订两态**：酒店「需预订 + 截止日」琥珀，泥鳅锅「已预订」灰调
 - **模糊时段**：晚餐 `evening` → 时间列显示「傍晚」
 - **待定 + 可选**：屋顶酒吧同时有「待定」角标和虚线左边条
-- **从家出发**：frontmatter `home: 家（洛杉矶）`，首日早上没有住宿区间，`from_stay` 回落到家 —— 首卡之前一根「家（洛杉矶） 出发 · 飞机」通勤条，不另起一张出发卡；地图上这一天只框东京那一截
+- **从家出发**：frontmatter `home: 家` 引用个人信息库（数据目录根的 `profile.md`）里的住址，名字自动带上城市；首日早上没有住宿区间，`from_stay` 回落到家 —— 首卡之前一根「家（洛杉矶） 出发 · 飞机」通勤条，不另起一张出发卡；地图上这一天只框东京那一截。公开版里家钉在城市中心
 - **回住处**：`to_stay` 把屋顶酒吧接回酒店 —— 末卡之后一根「回浅草豪景酒店」通勤条，地图上线连回 1 号站
 
 ### Day 2 · 火车与民宿

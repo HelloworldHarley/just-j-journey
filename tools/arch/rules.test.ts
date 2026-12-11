@@ -382,6 +382,19 @@ const LOCKS: Lock[] = [
     home: [],
   },
   {
+    rule: '行程按名字从个人信息库补全住址只在 makePlaceResolver（名字带城市由 profilePlaceName 定）',
+    pattern: /\bprofilePlaceName\s*\(/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/blocks.ts', 'packages/tripmd/src/profile.ts'],
+  },
+  {
+    // tools/ 里的 enrich --profile 是写它的那一个，不在范围里；dev 服务器与构建只问 isProfilePath
+    rule: '哪个文件是个人信息库、读它，只在 datadir（readProfile / isProfilePath）—— dev 服务器与构建不认名字',
+    pattern: /\bPROFILE_FILE\b/,
+    scope: ['packages/datadir', 'apps/web/src', 'apps/web/vite', 'apps/web/vite.config.ts'],
+    home: ['packages/datadir/src/index.ts'],
+  },
+  {
     rule: '「是不是自带的数据目录」按真实路径比（isDefaultDataDir），不拿字符串比',
     pattern: /[!=]==\s*DEFAULT_DATA_DIR|DEFAULT_DATA_DIR\s*[!=]==|startsWith\(\s*DEFAULT_DATA_DIR/,
     scope: ALL_CODE,
