@@ -3,9 +3,9 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ProfilePlace, Trip } from '@jjj/schema'
 import { parse } from '../src/parse.ts'
-import { routableLegs, routeKey } from '../src/geometry.ts'
+import { mergeGeometry, routableLegs, routeKey } from '../src/geometry.ts'
 import { publicPlan } from '../src/public.ts'
-import { sanitize } from '../src/sanitize.ts'
+import { isPrivatePlace, sanitize } from '../src/sanitize.ts'
 import { serialize } from '../src/serialize.ts'
 import { edit } from './support/index.ts'
 
@@ -140,6 +140,22 @@ describe('publicPlan', () => {
     expect(publicPlan(full, { geometry }).geometry).toBeNull()
   })
 
+  it('被模糊的地点（民宿、家）那一端的路线一律不进公开版 —— 坐标本来就只写到公开精度、模糊后端点照样对得上也一样', () => {
+    // 对照：把一段公交改成步行，得到一条两端都不私密的路线 —— 它必须照发
+    const walk = edit(md, 'to_next: {mode: bus, minutes: 20, label: 206 路到五条坂}', 'to_next: {mode: walk, minutes: 20}')
+    const full = trip(edit(edit(walk, '  en: 777 Made Up Road\n', ''), 'coord: 35.65432, 139.12345', 'coord: 35.65, 139.12'))
+    const cabin = full.places.find((p) => p.category === 'homestay')!.id
+    const pub = publicPlan(full).trip!
+    // 两位小数模糊不动这个坐标：端点对得上，挡它的只能是这条规则
+    expect(pub.places.find((p) => p.id === cabin)!.coord).toEqual(full.places.find((p) => p.id === cabin)!.coord)
+    const needs = routableLegs(full)
+    const toCabin = needs.find((n) => n.from.id === cabin || n.to.id === cabin)!
+    const plain = needs.find((n) => !isPrivatePlace(n.from) && !isPrivatePlace(n.to))!
+    const rec = (n: typeof plain) => ({ poly: '_p~iF~ps|U_ulLnnqC', from: n.from.coord, to: n.to.coord })
+    const geometry = { version: 1, routes: { [toCabin.key]: rec(toCabin), [plain.key]: rec(plain) } }
+    expect(Object.keys(publicPlan(full, { geometry }).geometry?.routes ?? {})).toEqual([plain.key])
+  })
+
   it('作者在结构字段里重复写了抹掉的值：不能发，problem 写明公开版里的位置和完整版里的出处', () => {
     const repeated = edit(md, '指定席选右侧', '指定席选右侧（座位号跟去程一样 36C）')
     const inNotes = edit(repeated, 'to_next: {mode: bus, minutes: 20, label: 206 路到五条坂}', 'notes:\n  - 去程 DL7 的行李牌别丢\nto_next: {mode: bus, minutes: 20, label: 206 路到五条坂}')
@@ -267,7 +283,7 @@ describe('publicPlan：信息库住址', () => {
     expect(homeOf(out.trip!)).toMatchObject({ name: '家', coord: null })
   })
 
-  it('家那几段的路网在公开版被过滤：按精确坐标存的记录对不上城市中心', () => {
+  it('家那几段的路网完整版画、公开版不带：被模糊的地点那一端一律丢掉', () => {
     const r = read()
     const t = r.trip!
     const home = homeOf(t)!
@@ -275,11 +291,8 @@ describe('publicPlan：信息库住址', () => {
     const dock = t.places.find((p) => p.name === '码头')!
     const key = routeKey(leg.mode, leg.from!, leg.to!)
     const geometry = { version: 1, routes: { [key]: { poly: '_p~iF~ps|U_ulLnnqC', from: home.coord, to: dock.coord } } }
-    // 同一份路网，不当信息库住址（城市中心）处理时这条对得上 —— 证明它被丢掉是因为坐标换了
-    const asInline = publicPlan({ ...t, places: t.places.map((p) => (p.id === home.id ? { ...p, coord: [120.1, 30.6] as [number, number] } : p)) }, {
-      geometry: { version: 1, routes: { [key]: { poly: '_p~iF~ps|U_ulLnnqC', from: [120.1, 30.6], to: dock.coord } } },
-    })
-    expect(asInline.geometry).not.toBeNull()
+    // 对照：完整版里这条对得上、会画
+    expect(mergeGeometry(structuredClone(t), geometry)).toMatchObject({ used: 1 })
     expect(publicPlan(t, { geometry, fromProfile: r.fromProfile }).geometry).toBeNull()
   })
 })

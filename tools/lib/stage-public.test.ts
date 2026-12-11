@@ -2,14 +2,20 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { removeTrees, tempTree } from '@jjj/datadir/test-support'
-import { parse, publicPlan, routableLegs, setFrontmatterScalar } from '@jjj/tripmd'
+import { isPrivatePlace, parse, publicPlan, routableLegs, setFrontmatterScalar } from '@jjj/tripmd'
+import { edit } from '@jjj/tripmd/test-support'
 import { stagePublic } from './stage-public.ts'
 
 /**
  * 公开版暂存目录的生成 —— 拿合成 fixture 拼一个数据目录：一份 public（带路网缓存）、一份 private、一份 `_` 示范、名片 + 头像。
- * 路网缓存里三条记录：一条对得上公开版 trip（留）、一条按完整版民宿 id 与精确坐标算的（丢 —— 这就是门牌从旁路泄漏的那条）、一条无人认领（丢）。
+ * 路网缓存里三条记录：一条两端都不私密、对得上公开版 trip（留）、一条按完整版民宿 id 与精确坐标算的（丢 —— 这就是门牌从旁路泄漏的那条）、一条无人认领（丢）。
+ * fixture 里的自驾段都通到民宿（公开版一律不带），所以把一段公交改成步行，得到那条该留的。
  */
-const FIXTURE = readFileSync(join(import.meta.dirname, '../../packages/tripmd/test/fixtures/sanitize-full.md'), 'utf8')
+const FIXTURE = edit(
+  readFileSync(join(import.meta.dirname, '../../packages/tripmd/test/fixtures/sanitize-full.md'), 'utf8'),
+  'to_next: {mode: bus, minutes: 20, label: 206 路到五条坂}',
+  'to_next: {mode: walk, minutes: 20}',
+)
 /** 只含两个点的一小段 polyline5，够画一条线 */
 const GEOM = '_p~iF~ps|U_ulLnnqC'
 let src: string
@@ -18,7 +24,7 @@ let stage: string
 beforeAll(() => {
   const full = parse(FIXTURE).trip!
   const pub = publicPlan(full).trip!
-  const kept = routableLegs(pub)[0]!
+  const kept = routableLegs(pub).find((n) => !isPrivatePlace(n.from) && !isPrivatePlace(n.to))!
   const leaked = routableLegs(full).find((n) => n.key !== kept.key) ?? routableLegs(full)[0]!
   const doc = {
     version: 1,

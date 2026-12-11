@@ -4,7 +4,7 @@ import { filterGeometry, type GeometryDoc } from './geometry.ts'
 import { planLabel } from './layout.ts'
 import { findLeaks, secretMatcher, type Leak } from './leaks.ts'
 import { parse } from './parse.ts'
-import { hideReminders, sanitize } from './sanitize.ts'
+import { hideReminders, isPrivatePlace, sanitize } from './sanitize.ts'
 import { serialize } from './serialize.ts'
 
 /**
@@ -28,7 +28,7 @@ export interface PublicPlan {
   reminders: string[]
   /** 一段文字提没提到这次抹掉的值（和泄漏扫描同一套比法）—— 演示版靠它整段删正文 */
   mentions: (text: string) => boolean
-  /** 用公开版 trip 过滤后的路网缓存（民宿 id 派生自门牌、记录里存着精确坐标，不能原样拷）；没给或一条不剩为 null */
+  /** 用公开版 trip 过滤后的路网缓存（民宿 id 派生自门牌、记录里存着精确坐标，不能原样拷）；被模糊的地点（民宿、家）那一端的一律不带，地图画虚线。没给或一条不剩为 null */
   geometry: GeometryDoc | null
   /** 不能发的原因；null = 可以发 */
   problem: string | null
@@ -58,7 +58,7 @@ export function publicPlan(source: Trip, opts: PublicPlanOptions = {}): PublicPl
     warnings: leaks.filter((l) => !l.fatal),
     reminders: hideReminders(source),
     mentions: secretMatcher(secrets),
-    geometry: trip && opts.geometry !== undefined ? filterGeometry(trip, opts.geometry) : null,
+    geometry: trip && opts.geometry !== undefined ? filterGeometry(trip, opts.geometry, privateIds(trip)) : null,
     problem: !trip
       ? `${label} 抹除后解析不过：\n${formatDiagnostics(planLabel(label), diagnostics)}`
       : fatal.length > 0
@@ -68,6 +68,8 @@ export function publicPlan(source: Trip, opts: PublicPlanOptions = {}): PublicPl
         : null,
   }
 }
+
+const privateIds = (trip: Trip): Set<string> => new Set(trip.places.filter(isPrivatePlace).map((p) => p.id))
 
 /** 提醒行 —— build:public 与 showcase:refresh 打的是同一句话 */
 export function publicNotices(label: string, plan: Pick<PublicPlan, 'warnings' | 'reminders'>): string[] {

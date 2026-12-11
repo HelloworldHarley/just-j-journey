@@ -124,8 +124,7 @@ async function routes(trip: Trip): Promise<void> {
 
   // 该算哪些段是 tripmd 说了算（与 data:check 的分母同一个口径）；
   // 这里只按键去重 —— 同一对地点同一方式在别的天重复出现时只请求一次
-  // 信息库补出来的住址有门口的精确坐标，那几段可以算路；行程内联的家照旧不算
-  const needs = routableLegs(trip, new Set(read.fromProfile.keys()))
+  const needs = routableLegs(trip)
   const wanted = new Map<string, Want>()
   for (const n of needs) {
     wanted.set(n.key, {

@@ -83,24 +83,11 @@ describe('routableLegs', () => {
     expect(new Set(needs.map((n) => n.key)).size).toBe(1) // 但键相同，请求前去重
   })
 
-  it('一端是家的段不算路线 —— 家的坐标不发给 ORS', () => {
-    const home = makePlace({ id: 'h', coord: [-122.2, 47.7], category: 'home' })
-    const t = trip([day([leg('h', 'a'), leg('a', 'b'), leg('b', 'h')])], [...places, home])
-    expect(routableLegs(t).map((n) => n.key)).toEqual(['drive|a|b'])
-  })
-
-  it('信息库住址那一端可以算路：exactHomes 里的家放行', () => {
-    const home = makePlace({ id: 'h', coord: [-122.2, 47.7], category: 'home' })
-    const t = trip([day([leg('h', 'a'), leg('a', 'b'), leg('b', 'h')])], [...places, home])
-    expect(routableLegs(t, new Set(['h'])).map((n) => n.key)).toEqual(['drive|h|a', 'drive|a|b', 'drive|b|h'])
-  })
-
-  it('行程内联的家（同样有坐标）照旧不算：只有 exactHomes 里的放行', () => {
+  it('住宅那一端和别处一样算路：自己家、行程里写的朋友家都画真实道路（完整版自己看；公开版另由 publicPlan 丢掉）', () => {
     const own = makePlace({ id: 'h', coord: [-122.2, 47.7], category: 'home' })
     const friend = makePlace({ id: 'f', coord: [-122.3, 47.6], category: 'home' })
     const t = trip([day([leg('h', 'a'), leg('a', 'f'), leg('f', 'h')])], [...places, own, friend])
-    expect(routableLegs(t, new Set(['h'])).map((n) => n.key)).toEqual(['drive|h|a'])
-    expect(routableLegs(t).map((n) => n.key)).toEqual([])
+    expect(routableLegs(t).map((n) => n.key)).toEqual(['drive|h|a', 'drive|a|f', 'drive|f|h'])
   })
 
   it('步行与自驾是两条不同的路 —— mode 进键', () => {
@@ -120,11 +107,11 @@ describe('mergeGeometry', () => {
     expect(t.days[0]!.legs[0]!.geometry).toBe(GEOM)
   })
 
-  it('信息库住址的路线照样填进去；分母按 exactHomes 算（data:check 的「路线 x/y」不会 x > y）', () => {
+  it('住宅那一端的路线照样填进去，也进分母（data:check 的「路线 x/y」不会 x > y）', () => {
     const home = makePlace({ id: 'h', coord: [-122.2, 47.7], category: 'home' })
     const withHome = doc({ [routeKey('drive', 'h', 'a')]: { poly: GEOM, from: [-122.2, 47.7], to: A } })
     const t = trip([day([leg('h', 'a')])], [...places, home])
-    expect(mergeGeometry(t, withHome, new Set(['h']))).toEqual({ needed: 1, used: 1, stale: 0, broken: 0, orphan: 0 })
+    expect(mergeGeometry(t, withHome)).toEqual({ needed: 1, used: 1, stale: 0, broken: 0, orphan: 0 })
     expect(t.days[0]!.legs[0]!.geometry).toBe(GEOM)
   })
 

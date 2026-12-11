@@ -104,7 +104,7 @@ for (const dir of dirs) {
     console.error(red(`✗ ${dir} 补全信息库后的 plan.md 再解析与原行程对不上 —— 完整站会少东西（工具的序列化 bug，报给工具）`))
     failed++
   }
-  geometryHealth(dir, trip, new Set(read.fromProfile.keys()))
+  geometryHealth(dir, trip)
   for (const entry of read.fromProfile.values()) {
     if (entry.coord === null) unlocated.set(entry.name, [...(unlocated.get(entry.name) ?? []), dir])
   }
@@ -127,7 +127,7 @@ function servedRoundtrips(dir: string, trip: Trip): boolean {
  * 这一行把它变得可见。**失效不算错误、不影响退出码**：回退本来就是设计内的行为，
  * 这里只是告诉你有多少段没走真路、该不该重跑 enrich。
  */
-function geometryHealth(dir: string, trip: Trip, exactHomes: ReadonlySet<string>): void {
+function geometryHealth(dir: string, trip: Trip): void {
   const raw = readGeometry(DATA, dir)
   if (raw === undefined) return // 没跑过 enrich 的行程就是没有，不是问题
   if (raw === null) {
@@ -136,7 +136,7 @@ function geometryHealth(dir: string, trip: Trip, exactHomes: ReadonlySet<string>
   }
 
   // mergeGeometry 会就地写 trip，这里只要计数；trip 在这个循环之后就不再用了
-  const r = mergeGeometry(trip, raw, exactHomes)
+  const r = mergeGeometry(trip, raw)
   if (!r) {
     console.log(`  ${yellow('⚠')} ${dim('geometry.json 版本或结构不认识，整份忽略 —— 全部回退直线')}`)
     return

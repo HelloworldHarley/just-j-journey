@@ -1,5 +1,4 @@
 import type { Leg, Place, Trip, TransportMode } from '@jjj/schema'
-import { isHome } from './resolve.ts'
 
 /**
  * 真实路网几何 —— 全仓唯一的一份「路线该怎么对上行程」。
@@ -70,12 +69,11 @@ export interface RouteNeed {
  *
  * 三种排除都是「算不出来」而不是「懒得算」：不在 `ROUTE_PROFILE` 里的方式
  * （轨道 / 公交 / 轮渡 / 飞行）没有公开线路几何；端点缺坐标无从算起；
- * 首尾同点没有路可言。第四种是「不许算」：一端是住宅（`isHome`）的段不发 —— 行程里内联的家（朋友家钉在市中心，
- * 算出来的路是假的）这几段在地图上画虚线。例外是 `exactHomes`：个人信息库补出来的住址（解析结果的 fromProfile），
- * 坐标是工具按门牌查的门口位置，完整版画真实道路（Harley 2026-12-10）；公开版里它换成城市中心，路线对不上自然被过滤。
+ * 首尾同点没有路可言。住宅（自己家、朋友家）**照样算**：完整版只给自己看，尽量每段都画真实道路
+ * （Harley 2026-12-11）；公开版里被模糊的地点那一端的路线由 `publicPlan` 一律丢掉，画虚线。
  * **一段 leg 一条**，同一对地点在不同天重复出现会重复计数，请求前由调用方按 key 去重即可。
  */
-export function routableLegs(trip: Trip, exactHomes: ReadonlySet<string> = new Set()): RouteNeed[] {
+export function routableLegs(trip: Trip): RouteNeed[] {
   const byId = new Map(trip.places.map((p) => [p.id, p]))
   const out: RouteNeed[] = []
   for (const day of trip.days) {
@@ -84,7 +82,6 @@ export function routableLegs(trip: Trip, exactHomes: ReadonlySet<string> = new S
       const from = byId.get(leg.from)
       const to = byId.get(leg.to)
       if (!from?.coord || !to?.coord) continue
-      if ((isHome(from) && !exactHomes.has(from.id)) || (isHome(to) && !exactHomes.has(to.id))) continue
       if (sameCoord(from.coord, to.coord)) continue
       out.push({ key: routeKey(leg.mode, leg.from, leg.to), mode: leg.mode, from, to })
     }
@@ -148,14 +145,13 @@ function* matchRoutes(trip: Trip, doc: GeometryDoc): Generator<RouteMatch> {
  * 把 geometry.json 并进 `trip.days[].legs[].geometry`（**就地改**）。
  *
  * 契约：**任何异常都只意味着「这段没有真路」**，绝不抛。整份文档不可用时返回 null，
- * 调用方照常拿着 trip 走 —— 地图画它一直在画的直连虚线。`exactHomes` 只影响分母（同 routableLegs）：
- * 浏览器拿不到它，信息库住址那几段照样填上，只是 dev 控制台的「x/y 条生效」少数了几段
+ * 调用方照常拿着 trip 走 —— 地图画它一直在画的直连虚线。
  */
-export function mergeGeometry(trip: Trip, raw: unknown, exactHomes: ReadonlySet<string> = new Set()): MergeReport | null {
+export function mergeGeometry(trip: Trip, raw: unknown): MergeReport | null {
   const doc = asGeometryDoc(raw)
   if (!doc) return null
   const claimed = new Set<string>()
-  const report: MergeReport = { needed: routableLegs(trip, exactHomes).length, used: 0, stale: 0, broken: 0, orphan: 0 }
+  const report: MergeReport = { needed: routableLegs(trip).length, used: 0, stale: 0, broken: 0, orphan: 0 }
   for (const m of matchRoutes(trip, doc)) {
     claimed.add(m.key)
     report[m.status]++
@@ -172,15 +168,19 @@ export function mergeGeometry(trip: Trip, raw: unknown, exactHomes: ReadonlySet<
  * 精确起终点坐标。plan.md 里抹掉、模糊掉的东西，原样拷 geometry.json 就等于从旁路又发了一遍。
  * 拿**抹除并重新解析后**的 trip 来过滤：民宿 id 变了、坐标模糊了，那几段对不上自然被丢掉；
  * 留下的每一条，地图本来就会画。一条都不剩时返回 null，调用方不写文件。
+ * `drop`：这些地点那一端的记录不留，端点对不对得上都一样 —— 公开版传被模糊的地点（坐标本来只写到
+ * 公开精度时，模糊后端点照样对得上，单靠比坐标挡不住）。
  *
  * enrich 复用上一次的成果也用它：留下的正是「还能用」的记录（还被需要、两端坐标对得上、poly 解得开），
  * 其余重算 —— 它曾自带一套只比端点的规则，解不开的坏记录永远被复用、永远修不好。
  */
-export function filterGeometry(trip: Trip, raw: unknown): GeometryDoc | null {
+export function filterGeometry(trip: Trip, raw: unknown, drop: ReadonlySet<string> = new Set()): GeometryDoc | null {
   const doc = asGeometryDoc(raw)
   if (!doc) return null
   const routes: Record<string, GeometryRecord> = {}
-  for (const m of matchRoutes(trip, doc)) if (m.status === 'used') routes[m.key] = m.rec
+  for (const m of matchRoutes(trip, doc)) {
+    if (m.status === 'used' && !drop.has(m.leg.from!) && !drop.has(m.leg.to!)) routes[m.key] = m.rec
+  }
   return Object.keys(routes).length > 0 ? { version: 1, routes } : null
 }
 
