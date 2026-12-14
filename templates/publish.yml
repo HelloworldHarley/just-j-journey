@@ -31,7 +31,7 @@ concurrency:
 
 env:
   # 升级工具 = 改这一行（用工具仓库的 tag；钉死版本，工具仓库推了新代码不会悄悄改变你的站）
-  JJJ_TOOL_REF: v0.14.1
+  JJJ_TOOL_REF: v0.14.2
   JJJ_DATA_DIR: ${{ github.workspace }}/trips
 
 jobs:
@@ -79,6 +79,14 @@ jobs:
       # 抹除后结构块里仍有敏感值会直接构建失败；正文里的命中只是警告，去日志里过目
       - name: Build the public site
         run: pnpm -C tool build:public
+
+      # 个人信息库（trips/profile.md：门牌、门口坐标）绝不上线。工具自己就不发它；这一步写在数据仓库里、不随工具版本走 ——
+      # JJJ_TOOL_REF 退回不认识它的旧版本（v0.14.0 之前），它会被原样拷进完整站，换了名字的符号链接也一样：
+      # 名字是它、或内容与它逐字节相同的文件，在这里拦下，什么都不发
+      - name: Keep the personal profile off both sites
+        run: |
+          found=$(find tool/apps/web/dist tool/apps/web/dist-public -type f \( -iname profile.md -o -exec cmp -s trips/profile.md {} \; \) -print)
+          if [ -n "$found" ]; then echo "::error::产物里有个人信息库：$found"; exit 1; fi
 
       # 需要仓库 Secrets：CLOUDFLARE_API_TOKEN、CLOUDFLARE_ACCOUNT_ID（可选 JJJ_CALENDAR_TOKEN）；Variables：CF_PROJECT_PUBLIC、CF_PROJECT_FULL
       - name: Deploy the public site to Cloudflare Pages
