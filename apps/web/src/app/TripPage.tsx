@@ -1,9 +1,10 @@
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { Link, NavLink, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import type { Trip } from '@jjj/schema'
 import { useTrip } from '../data/hooks.ts'
 import { useTripTitle } from '../data/useTripOverrides.ts'
+import { pageTitle } from '../lib/format.ts'
 import { Loading, Problem } from '../components/States.tsx'
 import { ErrorBoundary } from '../components/ErrorBoundary.tsx'
 
@@ -31,6 +32,12 @@ export function TripPage() {
   const { data: trip, isPending, error } = useTrip(id)
   const { title } = useTripTitle(id ?? '', trip?.title ?? '')
   const { pathname } = useLocation()
+  useEffect(() => {
+    document.title = pageTitle(title)
+    return () => {
+      document.title = pageTitle('')
+    }
+  }, [title])
 
   if (isPending) return <Loading />
   if (error) return <Problem title="行程加载失败" detail={error.message} />
@@ -48,10 +55,10 @@ export function TripPage() {
           </Link>
           {/*
             五个页签占满 287px，390px 手机上留给标题只剩 10px —— 半个字比不显示更糟。
-            sm(640px) 正是标题能完整展开的宽度，以下藏起来把宽度整个让给页签；
-            行程名在个人空间页刚点过，不至于丢失上下文。
+            sm(640px) 正是标题能完整展开的宽度，以下只留给读屏（sr-only，不占宽度）、把宽度整个让给页签；
+            看得见的行程名在浏览器标签页标题里（pageTitle），个人空间页也刚点过。
           */}
-          <h1 className="display hidden min-w-0 flex-1 truncate text-[17px] tracking-[-0.01em] text-ink sm:block">
+          <h1 className="display min-w-0 flex-1 truncate text-[17px] tracking-[-0.01em] text-ink max-sm:sr-only">
             {title}
           </h1>
           <nav className={`ml-auto ${SEG_PILL}`}>

@@ -66,11 +66,20 @@ describe('withHomeDisplay', () => {
     expect(v.unpinned.size).toBe(0)
   })
 
-  it('只藏远途：去掉离家过夜的出门段、回家段', () => {
-    const v = withHomeDisplay(farTrip(), 'far')
+  it('只藏远途：去掉离家过夜的出门段、回家段；没去掉段的那天保留原对象', () => {
+    const t = farTrip()
+    const v = withHomeDisplay(t, 'far')
     expect(legsOf(v.trip.days[0]!).opening).toBeUndefined()
     expect(legsOf(v.trip.days[2]!).closing).toBeUndefined()
+    expect(v.trip.days[1]).toBe(t.days[1])
     expect(v.unpinned.size).toBe(0)
+  })
+
+  it('结果没变就交回同一个 trip、同一个 unpinned —— 地图按这两样决定要不要重算', () => {
+    const t = dayTrip()
+    const [show, far] = [withHomeDisplay(t, 'show'), withHomeDisplay(t, 'far')]
+    expect(far.trip).toBe(show.trip)
+    expect(far.unpinned).toBe(show.unpinned)
   })
 
   it('只藏远途：没住宿的一日游，家那两段照留', () => {

@@ -133,7 +133,12 @@ interface TripFile extends ParseResult {
  * 大小写按目录里的真名比：macOS 上 PLAN.md 也能按 plan.md 打开，Linux 的 CI 上却打不开，两边得是一个结果
  */
 export function planFile(root: string, id: string): string | null {
-  const file = insideDir(root, join(id, PLAN_FILE))
+  return exactFile(root, join(id, PLAN_FILE))
+}
+
+/** 存在、是普通文件、真实路径在数据目录里、文件名大小写与目录里的真名一字不差 —— 否则 null */
+function exactFile(root: string, rel: string): string | null {
+  const file = insideDir(root, rel)
   return file && isFile(file) && readdirSync(dirname(file)).includes(basename(file)) ? file : null
 }
 
@@ -218,8 +223,21 @@ export function readSpace(root: string): SpaceParseResult | null {
  * 它只给本人与做行程的 agent：永不进任何产物或应答（isProfilePath）
  */
 export function readProfile(root: string): ProfileParseResult | null {
-  const text = readDataFile(root, PROFILE_FILE)
-  return text === null ? null : parseProfile(text)
+  const file = exactFile(root, PROFILE_FILE)
+  return file === null ? null : parseProfile(readFileSync(file, 'utf8'))
+}
+
+/**
+ * 信息库放错了：数据目录根里有个名字只差大小写的（`Profile.md`），或者 profile.md 读不到（指到数据目录外面、断掉的链接、是个目录）。
+ * readProfile 对这两种一律当作没有 —— 与 planFile 同一口径，macOS 与 Linux 的 CI 一个结果；data:check 拿这句话报错，
+ * 否则作者只看到行程里的「家」未声明，看不出原因。放对了、或者根本没有信息库 → null
+ */
+export function profileProblem(root: string): string | null {
+  if (exactFile(root, PROFILE_FILE)) return null
+  const name = readdirSync(root).find((n) => n.toLowerCase() === PROFILE_FILE)
+  if (name === undefined) return null
+  if (name !== PROFILE_FILE) return `「${name}」的文件名要全小写 ${PROFILE_FILE} —— 大小写不对时 macOS 上读得到、Linux（CI）上读不到，现在一律当它不存在`
+  return `${PROFILE_FILE} 读不到：它指到数据目录外面、是断掉的链接或者是个目录 —— 个人信息库要是数据目录里的普通文件，现在当它不存在`
 }
 
 /**

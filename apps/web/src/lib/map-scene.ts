@@ -1,5 +1,5 @@
 import type { Leg, Trip } from '@jjj/schema'
-import { decodePolyline, legsOf, sameCoord } from '@jjj/tripmd'
+import { adjacentLegs, decodePolyline, legsOf, sameCoord } from '@jjj/tripmd'
 import { dayColor } from './colors.ts'
 
 /**
@@ -61,7 +61,8 @@ export interface DayPath {
  * - **开场站**：当天的开场通勤（昨晚住处 → 第一站，见 tripmd 的 legsOf）
  *   把住处顶成当天第 1 站，其余序号顺延。它没有事件 —— 从酒店出门不是一项安排；
  * - **收尾**：收尾通勤（最后一站 → 当晚住处）回到 1 号站就连回去（loop），否则住处成为最后一站；
- * - 无坐标的地点跳过，**不断链**（前后两站直接相连）；`unpinned` 里的地点（设置「家」选了隐藏）同样当作没有坐标；
+ * - 无坐标的地点跳过，**不断链**（前后两站直接相连；它飞出去的那段，合起来的那段也算飞行）；
+ *   `unpinned` 里的地点（设置「家」选了隐藏）同样当作没有坐标；
  * - 同一地点**连续**出现（酒店放行李 → 酒店晚餐）合并为一站，eventIds 追加 ——
  *   否则同一坐标叠两枚序号 pin；
  * - **非连续**重复（早上出发、晚上回酒店）保留为新站：折返是真实动线。
@@ -72,11 +73,9 @@ export interface DayPath {
 export function dayPaths(trip: Trip, unpinned: ReadonlySet<string> = new Set()): DayPath[] {
   const places = new Map(trip.places.map((p) => [p.id, unpinned.has(p.id) ? { ...p, coord: null } : p]))
   return trip.days.map((day) => {
-    const { opening, closing, after } = legsOf(day)
-    // 最后一个事件出去的是收尾段（legsOf 不把它放进 after）
-    const lastId = day.events.at(-1)?.id
-    const departOf = (eventId: string): Leg | undefined => (eventId === lastId ? closing : after.get(eventId))
-    const nodes: { stop: DayStop; depart: Leg | undefined }[] = []
+    const { opening, closing } = legsOf(day)
+    /** flight：从这一站出发到下一站之间有没有飞 —— 被跳过的无坐标站飞出去的那段也算在这里 */
+    const nodes: { stop: DayStop; depart: Leg | undefined; flight: boolean }[] = []
     const push = (
       place: { id: string; name: string; nameEn?: string; coord: [number, number] },
       origin: DayStop['origin'],
@@ -94,24 +93,32 @@ export function dayPaths(trip: Trip, unpinned: ReadonlySet<string> = new Set()):
           origin,
         },
         depart,
+        flight: depart?.mode === 'flight',
       })
     }
 
     const from = opening?.from ? places.get(opening.from) : undefined
     if (opening && from?.coord) push({ ...from, coord: from.coord }, 'stay', [], opening)
 
-    for (const ev of day.events) {
+    day.events.forEach((ev, i) => {
+      // 最后一个事件出去的是收尾段 —— 进出两段只从 adjacentLegs 取
+      const { outgoing } = adjacentLegs(day, i)
       const place = ev.placeId ? places.get(ev.placeId) : undefined
-      if (!place?.coord) continue
-      const last = nodes[nodes.length - 1]
+      const last = nodes.at(-1)
+      if (!place?.coord) {
+        // 跳过它但它飞了出去：合起来的那段算飞行 —— 否则末卡没坐标、收尾飞回家的那天，取景认不出飞行、把家也框进来
+        if (last && outgoing?.mode === 'flight') last.flight = true
+        return
+      }
       if (last && last.stop.placeId === place.id) {
         last.stop.eventIds.push(ev.id)
         // 合并站的出发段以**最后**一个事件为准：离开这一站走的是它的 to_next
-        last.depart = departOf(ev.id)
-        continue
+        last.depart = outgoing
+        last.flight = outgoing?.mode === 'flight'
+        return
       }
-      push({ ...place, coord: place.coord }, 'event', [ev.id], departOf(ev.id))
-    }
+      push({ ...place, coord: place.coord }, 'event', [ev.id], outgoing)
+    })
 
     const to = closing?.to ? places.get(closing.to) : undefined
     const loop = nodes.length > 1 && to !== undefined && nodes[0]!.stop.placeId === to.id
@@ -123,7 +130,7 @@ export function dayPaths(trip: Trip, unpinned: ReadonlySet<string> = new Set()):
       const a = ring[i]!
       const b = ring[i + 1]!
       const route = routeOf(a.depart, a.stop, b.stop)
-      segments.push({ coords: route ?? straightLine(a.stop.coord, b.stop.coord), real: route !== null, flight: a.depart?.mode === 'flight' })
+      segments.push({ coords: route ?? straightLine(a.stop.coord, b.stop.coord), real: route !== null, flight: a.flight })
     }
 
     return {

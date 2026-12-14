@@ -117,7 +117,8 @@ export interface HomeLeg {
  *
  * 住宿就是家（每天回家的本地行程）、整趟没有住宿的一日游，家那段都不是远途。
  * 「家」只认 `home:` 那个地点 —— 朋友家、民宿不算。
- * 已知局限：去程红眼那天人在天上，按日期当晚仍算家（`nightAnchor` 的对称规则），那天的出门段不算远途。
+ * 已知局限：红眼航班那一夜人在天上，按日期仍算在家（`morningAnchor` / `nightAnchor` 的规则）——
+ * 去程红眼那天当晚算家，出门段不算远途；回程红眼落地那天早上算家，回家段也不算远途。
  * 首页设置「家」的「只藏远途」只认这一份判断
  */
 export function homeLegs(trip: Trip, day: Day): HomeLeg[] {

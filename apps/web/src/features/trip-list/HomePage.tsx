@@ -147,17 +147,20 @@ function TripCard({ trip, muted }: { trip: TripSummary; muted?: boolean }) {
           {!editing && (
             <div className="relative z-10 flex shrink-0 items-center gap-2">
               <span className="tnum whitespace-nowrap text-[13px] text-soft">{countdown}</span>
-              <button
-                type="button"
-                onClick={() => setEditing(true)}
-                aria-label="重命名"
-                title="重命名"
-                /* 平时隐身、悬停浮现 —— 触屏没有悬停，那里常驻淡色，不然永远点不到 */
-                className="rounded-full p-1 text-graphite/0 transition-colors pointer-coarse:text-graphite/60
-                           group-hover:text-graphite/60 hover:!text-ink focus-visible:text-ink"
-              >
-                <Pencil size={14} aria-hidden />
-              </button>
+              {/* 公开版不给改名：那是作者的行程，访客改了也只改在自己的浏览器里，只会让人以为改到了站上 */}
+              {!PUBLIC_BUILD && (
+                <button
+                  type="button"
+                  onClick={() => setEditing(true)}
+                  aria-label="重命名"
+                  title="重命名"
+                  /* 平时隐身、悬停浮现 —— 触屏没有悬停，那里常驻淡色，不然永远点不到 */
+                  className="rounded-full p-1 text-graphite/0 transition-colors pointer-coarse:text-graphite/60
+                             group-hover:text-graphite/60 hover:!text-ink focus-visible:text-ink"
+                >
+                  <Pencil size={14} aria-hidden />
+                </button>
+              )}
             </div>
           )}
         </div>

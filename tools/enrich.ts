@@ -39,7 +39,7 @@ import {
   type GeometryRecord,
   type ProfileGeo,
 } from '@jjj/tripmd'
-import { TOOL_ROOT, dataDir, insideDir, isDefaultDataDir, planFile, readGeometry, readProfile, readTrip, writeDataFile } from '@jjj/datadir'
+import { TOOL_ROOT, dataDir, insideDir, isDefaultDataDir, planFile, profileProblem, readGeometry, readProfile, readTrip, writeDataFile } from '@jjj/datadir'
 import { bold, die, dim, green, parseArgs, red, sleep, yellow } from './lib/cli.ts'
 import { cityOf, geocodeQueries, judgeAddressHit, judgeHit, viewboxOf } from './lib/geocode.ts'
 
@@ -405,7 +405,7 @@ interface ProfileHit {
 }
 
 async function geocodeProfile(): Promise<void> {
-  const file = readProfile(DATA) ?? die(`数据目录里没有 ${PROFILE_FILE} —— 个人信息库放在数据目录根（与 space.md 同级）`)
+  const file = readProfile(DATA) ?? die(profileProblem(DATA) ?? `数据目录里没有 ${PROFILE_FILE} —— 个人信息库放在数据目录根（与 space.md 同级）`)
   if (!file.profile || file.diagnostics.some((d) => d.severity === 'error')) {
     console.error(formatDiagnostics(PROFILE_FILE, file.diagnostics))
     die(`${PROFILE_FILE} 有错 —— 先修好（pnpm data:check 也会报）`)

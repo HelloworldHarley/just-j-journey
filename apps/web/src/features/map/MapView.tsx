@@ -141,7 +141,8 @@ export default function MapView({ trip }: { trip: Trip }) {
   const openInList = useOpenInList()
   // 设置「家」：收起的家那段不成站，选了隐藏时家这个地点也不画
   const home = useHomeView(trip)
-  const paths = useMemo(() => dayPaths(home.trip, home.unpinned), [home])
+  // 依赖拆开写：设置变了但结果没变（没写 home: / 这趟没有远途段）时，withHomeDisplay 交回的是同一个 trip 与 unpinned，地图不重算
+  const paths = useMemo(() => dayPaths(home.trip, home.unpinned), [home.trip, home.unpinned])
   // 缺坐标清单是补数据的工作清单，公开版不挂这枚 chip —— 读者没有 plan.md 可补
   const missing = useMemo(() => (PUBLIC_BUILD ? [] : missingCoords(trip)), [trip])
   const places = useMemo(() => new Map(trip.places.map((p) => [p.id, p])), [trip])

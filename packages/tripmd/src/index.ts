@@ -5,7 +5,7 @@
  */
 
 // 读写 TripMD
-export { parse, type ParseOptions, type ParseResult } from './parse.ts'
+export { parse, type ParseResult } from './parse.ts'
 export { serialize } from './serialize.ts'
 export { formatDiagnostics } from './diagnostics.ts'
 export { setFrontmatterScalar, setPlaceCoords, setProfileGeo, type ProfileGeo } from './edits.ts'
@@ -13,7 +13,7 @@ export { setFrontmatterScalar, setPlaceCoords, setProfileGeo, type ProfileGeo } 
 // 一份行程的派生量
 export { summarize, dayComposition } from './summary.ts'
 export { bookingState, BOOKING_LABEL, daySpan, eventGap, isAllDay, isPeriod, isPoint, isTimeRange, timeLabel, todoCount } from './event.ts'
-export { homeLegs, journeyMode, legsOf, missingCoords, nightsOf, resolveDetails, stayAtHome, ticketOf, type HomeLeg, type ResolvedDetails } from './resolve.ts'
+export { adjacentLegs, homeLegs, journeyMode, legsOf, missingCoords, nightsOf, resolveDetails, stayAtHome, ticketOf, type HomeLeg, type ResolvedDetails } from './resolve.ts'
 export { timelineDates, dayOffsetOf } from './transport-dates.ts'
 export { buildBudget, groupKeyOf } from './budget.ts'
 export { toIcs } from './ics.ts'
@@ -74,7 +74,7 @@ export {
   type ManifestEntry,
 } from './manifest.ts'
 export { isAbsoluteUrl, parseSpace, spaceAssets, type SpaceParseResult } from './space.ts'
-export { parseProfile, profilePlaceName, type ProfileParseResult } from './profile.ts'
+export { parseProfile, type ProfileParseResult } from './profile.ts'
 
 // 公开版
 export { publicNotices, publicPlan } from './public.ts'

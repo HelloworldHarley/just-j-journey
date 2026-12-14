@@ -11,6 +11,7 @@ import {
   axisHeightPx,
   computeWeekAxis,
   hourTicks,
+  dayColumnMinPx,
   laneSlot,
   minuteToPct,
   rentalBandForColumn,
@@ -19,6 +20,7 @@ import {
   type WeekAxis,
 } from './week-axis.ts'
 import { makeDay, makeEvent } from '@jjj/tripmd/test-support'
+import { packLanes } from './lanes.ts'
 
 let evSeq = 0
 const ev = (startMin: number, endMin: number): TripEvent => makeEvent({ id: `e${++evSeq}`, startMin, endMin })
@@ -217,5 +219,27 @@ describe('周视图分页：按行程顺序 7 天一页', () => {
     expect(weekPageDays(days, 1).map((d) => d.date)).toEqual(['2026-10-08', '2026-10-09'])
     expect(weekPageDays(days, 5)).toEqual(weekPageDays(days, 1))
     expect(weekPageDays(days, -1)).toEqual(weekPageDays(days, 0))
+  })
+})
+
+describe('dayColumnMinPx', () => {
+  it('没有事件、或谁也不撞谁 → 原来的最小列宽 88px', () => {
+    expect(dayColumnMinPx([])).toBe(88)
+    expect(dayColumnMinPx(packLanes([{ from: 600, to: 660 }, { from: 700, to: 760 }]))).toBe(88)
+  })
+
+  it('撞成四道 → 这一列按道数加宽，每道至少 52px（10.5px 的字一行放得下三个），由最宽的那一簇决定', () => {
+    const lanes = packLanes([
+      { from: 690, to: 840 },
+      { from: 720, to: 780 },
+      { from: 735, to: 810 },
+      { from: 750, to: 825 },
+      { from: 1000, to: 1060 },
+    ])
+    expect(dayColumnMinPx(lanes)).toBe(4 * 52)
+  })
+
+  it('两道 → 104px：88px 劈成两半每道只放得下两个字', () => {
+    expect(dayColumnMinPx(packLanes([{ from: 600, to: 700 }, { from: 650, to: 720 }]))).toBe(104)
   })
 })

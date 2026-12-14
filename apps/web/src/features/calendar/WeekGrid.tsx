@@ -8,6 +8,7 @@ import {
   axisHeightPx,
   computeWeekAxis,
   hourTicks,
+  dayColumnMinPx,
   laneSlot,
   minuteToPct,
   nowLinePct,
@@ -142,7 +143,7 @@ function Column({
   const lanes = useMemo(() => packLanes(timed.map(visualSpan)), [timed])
 
   return (
-    <div className="min-w-[88px] flex-1 border-l border-[var(--hairline)]">
+    <div className="flex-1 border-l border-[var(--hairline)]" style={{ minWidth: dayColumnMinPx(lanes) }}>
       <button
         type="button"
         onClick={() => onOpen(dayAnchor(day.index))}

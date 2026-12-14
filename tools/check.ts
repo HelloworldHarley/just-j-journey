@@ -17,7 +17,7 @@
  */
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { dataDir, isDefaultDataDir, readGeometry, readProfile, readSpace, readTrip, servedPlan, spaceAssetProblems, strayDirs, tripDirs, writeDataFile, writeManifest } from '@jjj/datadir'
+import { dataDir, isDefaultDataDir, profileProblem, readGeometry, readProfile, readSpace, readTrip, servedPlan, spaceAssetProblems, strayDirs, tripDirs, writeDataFile, writeManifest } from '@jjj/datadir'
 import {
   CALENDAR_FILE,
   PROFILE_FILE,
@@ -150,7 +150,12 @@ function geometryHealth(dir: string, trip: Trip): void {
   console.log(`  ${dim(`路线 ${r.used}/${r.needed} 有效`)} ${tail}`)
 }
 
-// 个人信息库 profile.md：有就校验，写坏了照样以失败退出（能读的住址行程照常用上）；没有不算错
+// 个人信息库 profile.md：有就校验，写坏了照样以失败退出（能读的住址行程照常用上）；没有不算错，放错了算错
+const misplaced = profileProblem(DATA)
+if (misplaced) {
+  console.error(red(`✗ ${misplaced}`))
+  failed++
+}
 const profileFile = readProfile(DATA)
 if (profileFile) {
   const { profile, diagnostics } = profileFile

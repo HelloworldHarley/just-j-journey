@@ -155,6 +155,7 @@ describe('to_stay：当天最后一站回住处', () => {
     expect(warn?.severity).toBe('warning')
     expect(warn?.message).toContain('晚上回「海湾酒店」')
     expect(warn?.hint).toContain('to_stay')
+    expect(warn?.hint).toContain('终点自动认领当晚住处')
   })
 
   it('最后一站没写地点时不提醒 —— 不知道从哪儿回', () => {
@@ -301,6 +302,14 @@ describe('住宿之外的早晚：都能认家，只有行程首尾那一早一�
     const stays = stay('2026-10-01 16:00', '2026-10-02 09:45')
     expect(unexplained(plan({ stays, days: days(dayBlock('to_stay: {mode: drive, minutes: 40}')) }))).toEqual([])
     expect(unexplained(plan({ stays, days: days('') }))).toEqual([expect.stringMatching(/^Day 3 晚上回「家」/)])
+  })
+
+  it('锚点是家时，hint 说「自动认领家」而不是「当晚住处」', () => {
+    // 没有住宿的一日游：早上从家出门、晚上回家，两头都没写
+    const hints = parse(plan({ stays: '', days: [event('逛市场', '09:00–11:00', 'place: 旧码头市场')] }))
+      .diagnostics.filter((d) => /醒来|晚上回/.test(d.message))
+      .map((d) => d.hint)
+    expect(hints).toEqual([expect.stringContaining('起点自动认领家）'), expect.stringContaining('终点自动认领家）')])
   })
 
   it('第一段住宿之前在家过一天：当晚 to_stay 回家照收，不报错', () => {

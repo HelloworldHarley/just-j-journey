@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { DEFAULT_DATA_DIR, WEB_BUILD_DIRS } from '@jjj/datadir'
+import { DEFAULT_DATA_DIR, WEB_BUILD_DIRS, readTrip } from '@jjj/datadir'
 import { removeTrees, tempTree } from '@jjj/datadir/test-support'
-import { setFrontmatterScalar } from '@jjj/tripmd'
+import { setFrontmatterScalar, toIcs } from '@jjj/tripmd'
 import { edit } from '@jjj/tripmd/test-support'
 import { dataRoute, fileRoute, hostAllowed, isVisibilityCall, manifestRoute, normalizeUrlPath, publicRoute, rawServingDir, visibilityRoute, type DataServer } from './data-routes.ts'
 
@@ -74,12 +74,19 @@ describe('dataRoute（分派）', () => {
   })
   it('完整版、仓库内的数据目录：行程的 plan.md 由我们答（servedPlan），其余目录内交给 vite（null），越界 404，别的路径不归我们管', () => {
     expect(dataRoute(full(), '/data/pub/plan.md')).toMatchObject({ status: 200, body: tripAt('pub', 'public') })
-    expect(dataRoute(full(), '/data/pub/calendar.ics')).toBeNull()
     // 纵深防御：就算有人绕过 normalizeUrlPath 直接喂进来，insideDir 也拒掉
     expect(dataRoute(full(), '/data/../../etc/passwd')?.status).toBe(404)
     // 正常路径：规范化之后已经不在 /data/ 下了，不归我们管
     expect(dataRoute(full(), normalizeUrlPath('/data/../../etc/passwd')!)).toBeNull()
     expect(dataRoute(full(), '/src/main.tsx')).toBeNull()
+  })
+  it('完整版：calendar.ics 当场从 plan.md 生成（订阅链接不必先跑 data:check，盘上那份过期的也不发）；解析不过、不存在 → 404', () => {
+    const ics = dataRoute(full(), '/data/priv/calendar.ics')
+    expect(ics).toMatchObject({ status: 200, type: 'text/calendar', body: toIcs(readTrip(root, 'priv')!.trip!) })
+    // pub 目录里那份是假的旧文件（'BEGIN:VCALENDAR' 一行）—— 不发它
+    expect(body(dataRoute(full(), '/data/pub/calendar.ics')!)).toBe(toIcs(readTrip(root, 'pub')!.trip!))
+    expect(dataRoute(full(), '/data/brk/calendar.ics')?.status).toBe(404)
+    expect(dataRoute(full(), '/data/nope/calendar.ics')?.status).toBe(404)
   })
   it('构建产物与暂存目录一律 404，两种模式都是 —— vite 会把整个 apps/web 发出去，过期的产物里有没抹的原文和日历钥匙', () => {
     for (const dir of Object.values(WEB_BUILD_DIRS)) {

@@ -53,6 +53,7 @@ const MACHINE_FIELDS: ReadonlySet<string> = new Set([
   'pickupPlaceId',
   'dropoffPlaceId',
   'detailRef',
+  'home',
   'timezone',
   'currency',
   'visibility',

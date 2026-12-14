@@ -1,6 +1,7 @@
 /**
  * 行程日历的订阅链接 —— 订阅文件放在哪由数据源决定（TripRepository.calendarFeed）：
- * dev 与没配密钥的构建是行程目录里 data:check 生成的那份，完整站是带钥匙的 `cal/…`（@jjj/tripmd 的 layout.ts）。
+ * dev 是行程目录下的 calendar.ics（dev 服务器当场生成），没配密钥的构建是 data:check 生成的那份，
+ * 完整站是带钥匙的 `cal/…`（@jjj/tripmd 的 layout.ts）。
  * 这里只把那条路径拼成两种链接：
  *
  * - `ics`：普通 https 地址，点开即下载一份快照；Google 日历要粘贴的也是它；

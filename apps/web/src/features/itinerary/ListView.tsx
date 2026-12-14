@@ -4,7 +4,7 @@ import type { Day, Trip } from '@jjj/schema'
 import { daySpan, resolveDetails } from '@jjj/tripmd'
 import { DayTimeline } from './DayTimeline.tsx'
 import { Markdown } from '../../components/Markdown.tsx'
-import { dayLabel, formatMinutes, shortDate } from '../../lib/format.ts'
+import { dayLabel, shortDate, spanLabel } from '../../lib/format.ts'
 import { todayIso } from '../../lib/time.ts'
 import { useFavorites } from '../../data/useFavorites.ts'
 import { DayRail } from './DayRail.tsx'
@@ -187,7 +187,7 @@ function DayHeader({
             >
               {span && (
                 <span className="tnum shrink-0 rounded-md bg-sunken px-2 py-[3px] text-soft">
-                  {formatMinutes(span.from)}–{formatMinutes(span.to)}
+                  {spanLabel(span)}
                 </span>
               )}
               {events.map((e, i) => (

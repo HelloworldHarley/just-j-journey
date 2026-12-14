@@ -1,5 +1,6 @@
 import type { Day, Rental } from '@jjj/schema'
 import { MIN_PER_DAY, daySpan, daysBetween } from '@jjj/tripmd'
+import type { Lane } from './lanes.ts'
 
 /**
  * 周视图的纵轴数学 —— 分钟换成百分比，组件只管画。
@@ -107,6 +108,19 @@ export function hourTicks(axis: WeekAxis): number[] {
 /** 事件在分道计算里的视觉占位区间 —— 时间点事件按 POINT_H 折算的分钟数占位 */
 export function visualSpan(e: { startMin: number; endMin: number }): { from: number; to: number } {
   return { from: e.startMin, to: Math.max(e.endMin, e.startMin + POINT_SPAN_MIN) }
+}
+
+/** 一天这一列的最小宽度：手机上一屏放不下一周，列宽到这儿就不再缩、整张表横着滑 */
+const DAY_MIN_PX = 88
+/** 每一道的最小宽度：扣掉缝隙、色条与内边距，10.5px 的字一行放得下三个 */
+const LANE_MIN_PX = 52
+
+/**
+ * 这一天的列最少多宽：按撞得最多的那一簇的道数加宽 —— 四件事撞在一起时 88px 劈成四道，每道只剩一个字一行。
+ * 列本来就横着滑，加宽只多滑一点；谁也不撞谁的天不变
+ */
+export function dayColumnMinPx(lanes: readonly Lane[]): number {
+  return Math.max(DAY_MIN_PX, ...lanes.map((l) => l.lanes * LANE_MIN_PX))
 }
 
 /** 撞在一起的事件并排摊开时，第 lane/n 道的横向位置（百分比，不含缝隙修正） */

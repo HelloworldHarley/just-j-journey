@@ -26,3 +26,17 @@ export function dayLabel(index: number, style: 'long' | 'short' = 'long'): strin
 export function shortDate(iso: string): string {
   return `${iso.slice(5, 7)}/${iso.slice(8, 10)}`
 }
+
+/** 日头的时间范围「09:20–19:30」；一天只有一个时刻（几张卡同一时刻、都没写结束）就只写那个钟点 */
+export function spanLabel(span: { from: number; to: number }): string {
+  const from = formatMinutes(span.from)
+  return span.to === span.from ? from : `${from}–${formatMinutes(span.to)}`
+}
+
+/** 站名 —— 与 index.html 的 <title> 同一个 */
+const SITE_NAME = 'Just J Journey'
+
+/** 浏览器标签页标题：行程页带上行程名（手机上行程页头部放不下标题，标签页、历史记录、加到主屏都用它） */
+export function pageTitle(tripTitle: string): string {
+  return tripTitle ? `${tripTitle} · ${SITE_NAME}` : SITE_NAME
+}

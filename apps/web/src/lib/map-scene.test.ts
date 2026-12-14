@@ -393,6 +393,39 @@ describe('dayPaths 的分段', () => {
     expect(segCoords(p!)).toEqual([[SEA, UW]])
   })
 
+  it('末卡没坐标、收尾那段是飞机：跳过末卡后连到住处的那段仍算飞行 —— 取景认得出这天飞走了，不把家框进来', () => {
+    const flyHome = makeLeg({ id: 'l-e2', afterEventId: 'e2', from: 'nc', to: 'c', mode: 'flight', geometry: null })
+    const t = trip([day(1, [ev('e1', 'a'), ev('e2', 'nc')], [leg('e1', 'a', 'nc', null), flyHome])], [...places3, place('nc', null)])
+    const [p] = dayPaths(t)
+    expect(p!.stops.map((s) => s.placeId)).toEqual(['a', 'c'])
+    expect(p!.segments.map((s) => s.flight)).toEqual([true])
+  })
+
+  it('中间一站没坐标、从它飞出去：合起来的那段算飞行；被跳过的那站不飞，就照旧不算', () => {
+    const fly = (mode: Leg['mode']): Leg => makeLeg({ id: 'l-e2', afterEventId: 'e2', from: 'nc', to: 'b', mode, geometry: null })
+    const flights = (mode: Leg['mode']): boolean[] =>
+      dayPaths(trip([day(1, [ev('e1', 'a'), ev('e2', 'nc'), ev('e3', 'b')], [leg('e1', 'a', 'nc', null), fly(mode)])], [...places3, place('nc', null)]))[0]!
+        .segments.map((s) => s.flight)
+    expect(flights('flight')).toEqual([true])
+    expect(flights('drive')).toEqual([false])
+  })
+
+  it('无坐标站飞出去又飞回同一站（合并成一站）：离开这一站走的是最后一个事件的路，不再算飞行', () => {
+    const t = trip(
+      [
+        day(1, [ev('e1', 'a'), ev('e2', 'nc'), ev('e3', 'a'), ev('e4', 'b')], [
+          leg('e1', 'a', 'nc', null),
+          makeLeg({ id: 'l-e2', afterEventId: 'e2', from: 'nc', to: 'a', mode: 'flight', geometry: null }),
+          leg('e3', 'a', 'b', null),
+        ]),
+      ],
+      [...places3, place('nc', null)],
+    )
+    const [p] = dayPaths(t)
+    expect(p!.stops.map((s) => s.placeId)).toEqual(['a', 'b'])
+    expect(p!.segments.map((s) => s.flight)).toEqual([false])
+  })
+
   it('几何解不开时回退直连', () => {
     const t = trip(
       [day(1, [ev('e1', 'a'), ev('e2', 'b')], [leg('e1', 'a', 'b', '坏掉的串')])],

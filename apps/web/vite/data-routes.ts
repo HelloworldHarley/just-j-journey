@@ -4,6 +4,7 @@ import { join, posix, resolve, sep } from 'node:path'
 import { VISIBILITIES } from '@jjj/schema'
 import { WEB_BUILD_DIRS, insideDir, isDefaultDataDir, isProfilePath, mimeOf, planFile, readGeometry, readSpace, readTrip, scanEntries, servedPlan, spaceAssetProblem, tripDirs, writeDataFile } from '@jjj/datadir'
 import {
+  CALENDAR_FILE,
   GEOMETRY_FILE,
   MANIFEST_FILE,
   PLAN_FILE,
@@ -18,6 +19,7 @@ import {
   publicPlan,
   setFrontmatterScalar,
   spaceAssets,
+  toIcs,
 } from '@jjj/tripmd'
 import { VISIBILITY_ENDPOINT, type VisibilityRequest } from '../src/data/visibility-api.ts'
 
@@ -78,7 +80,8 @@ const isRawWebDir = (s: DataServer, path: string): boolean =>
  * GET 的分派：规范化后的路径 → 应答；null = 不归我们管，交给 vite。
  *   {base}data/manifest.json   两种模式都现算
  *   {base}data/…               公开版走白名单。完整版：profile.md（个人信息库）404；`<id>/plan.md` 答 servedPlan
- *                              （用到信息库的是补全版）；其余仓库外的数据目录直出，仓库内的越界 404、其余交给 vite 的静态服务
+ *                              （用到信息库的是补全版）；`<id>/calendar.ics` 当场生成（资料页的订阅链接不必先跑 data:check）；
+ *                              其余仓库外的数据目录直出，仓库内的越界 404、其余交给 vite 的静态服务
  *   {base}dist/… 等构建产物     一律 404（WEB_BUILD_DIRS）：vite 把整个 apps/web 当静态文件发，过期的产物里有没抹的原文和日历钥匙
  *   {base}public/…             一律 404（VITE_PUBLIC_DIR）：public/data 的第二个地址。这两样不分大小写（isRawWebDir）
  * 公开版下 `{base}data/` 之内的路径**永远**在这里答完，不会落到 vite —— vite 服务的 public/data 是全量数据。
@@ -96,6 +99,10 @@ export function dataRoute(s: DataServer, path: string): Reply | null {
   if (rest.length === 0 && id && file === PLAN_FILE) {
     const plan = servedPlan(s.root, id)
     return plan === null ? text(404, '') : { status: 200, type: mimeOf(PLAN_FILE), body: plan }
+  }
+  if (rest.length === 0 && id && file === CALENDAR_FILE) {
+    const trip = readTrip(s.root, id)?.trip
+    return trip ? { status: 200, type: mimeOf(CALENDAR_FILE), body: toIcs(trip) } : text(404, '')
   }
   if (s.external) return fileRoute(s.root, rel)
   return insideDir(s.root, rel) ? null : text(404, '')

@@ -14,6 +14,7 @@ import {
   isDefaultDataDir,
   markPublicStage,
   planFile,
+  profileProblem,
   readGeometry,
   readManifestIds,
   readProfile,
@@ -298,6 +299,18 @@ describe('个人信息库（profile.md）', () => {
   it('readProfile：有就解析，没有就 null', () => {
     expect(readProfile(p)?.profile?.places.map((e) => e.name)).toEqual(['家'])
     expect(readProfile(root)).toBeNull()
+  })
+  it('放错了的信息库：读不到（macOS 与 Linux 一个结果），profileProblem 说清是哪一种；放对了、或者根本没有 → null', () => {
+    const outside = tempTree('profile-outside', { 'p.md': PROFILE })
+    const cased = tempTree('profile-cased', { 'Profile.md': PROFILE })
+    const linked = tempTree('profile-linked', { 'profile.md': { link: join(outside, 'p.md') } })
+    expect(readProfile(cased)).toBeNull()
+    expect(profileProblem(cased)).toMatch(/「Profile\.md」.*全小写 profile\.md/)
+    expect(readProfile(linked)).toBeNull()
+    expect(profileProblem(linked)).toMatch(/profile\.md 读不到.*数据目录外面/)
+    expect(profileProblem(p)).toBeNull()
+    expect(profileProblem(root)).toBeNull()
+    removeTrees(outside, cased, linked)
   })
   it('readTrip 用数据目录里的 profile.md 补全家', () => {
     const r = readTrip(p, 'uses')!

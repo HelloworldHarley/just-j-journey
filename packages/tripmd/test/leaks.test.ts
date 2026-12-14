@@ -149,8 +149,8 @@ describe('findLeaks · 怎么比', () => {
     expect(findLeaks(publicWith({ appendix: '坐标 35.65432, 139.12345' }), [exact])).toMatchObject([{ fatal: false }])
   })
 
-  it('只扫作者写的字：时区、id、指针不扫 —— 它们由名字派生或不是人写的，撞上了作者也改不掉', () => {
-    const t = makeTrip({ timezone: 'Asia/Tokyo', places: [makePlace({ id: 'p-tokyo-tower', name: '东京塔' })] })
+  it('只扫作者写的字：时区、id、指针（含 frontmatter 的 home）不扫 —— 它们由名字派生或不是人写的，撞上了作者也改不掉', () => {
+    const t = makeTrip({ timezone: 'Asia/Tokyo', home: 'p-tokyo-tower', places: [makePlace({ id: 'p-tokyo-tower', name: '东京塔' })] })
     expect(findLeaks(t, [text('Tokyo')])).toEqual([])
   })
 

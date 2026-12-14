@@ -4,6 +4,7 @@ import type { Trip } from '@jjj/schema'
 import { isSecretFeed, toIcs } from '@jjj/tripmd'
 import { segChip } from '../../components/Segmented.tsx'
 import { calendarLinks } from '../../lib/calendar-link.ts'
+import { saveFile } from '../../lib/download.ts'
 import { useCalendarFeed } from '../../data/hooks.ts'
 
 /**
@@ -38,14 +39,7 @@ export function CalendarExport({ trip }: { trip: Trip }) {
     }
   }
 
-  const download = (): void => {
-    const url = URL.createObjectURL(new Blob([toIcs(trip)], { type: 'text/calendar' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${trip.id}.ics`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
+  const download = (): void => saveFile(`${trip.id}.ics`, new Blob([toIcs(trip)], { type: 'text/calendar' }))
 
   const chip = `flex shrink-0 items-center gap-1.5 px-3 py-1.5 text-[13px] ${segChip(false)}`
 

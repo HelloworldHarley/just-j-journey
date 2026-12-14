@@ -2,7 +2,7 @@ import type { Place, Trip } from '@jjj/schema'
 import { DiagnosticBag } from './diagnostics.ts'
 import type { DayFlow } from './days.ts'
 import { eventGap, isAllDay, isPoint } from './event.ts'
-import { atAnchor, isHome, legsOf } from './resolve.ts'
+import { atAnchor, isHome, legsOf, type DayAnchor } from './resolve.ts'
 import { formatLatLng, placeKey } from './values.ts'
 
 /**
@@ -71,6 +71,9 @@ export function lintHome(bag: DiagnosticBag, place: Place, line: number): void {
   )
 }
 
+/** hint 里起点 / 终点认领的是什么：住宿区间里是当晚住处，之外是家 */
+const anchorWord = (anchor: DayAnchor): string => (anchor.stay ? '当晚住处' : '家')
+
 /**
  * 少了开场那一段路：当天在住处醒来，第一个事件却在别处，也没写 `from_stay`。
  *
@@ -89,7 +92,7 @@ export function lintDayOpening(bag: DiagnosticBag, flows: DayFlow[]): void {
     bag.warn(
       flow.line,
       `Day ${flow.index} 在「${anchor.name}」醒来，第一个事件却是「${first.title}」—— 中间这段路没有交代`,
-      '在 ```trip-day 里加 `from_stay: {mode: walk, minutes: 20}`（起点自动认领当晚住处）',
+      `在 \`\`\`trip-day 里加 \`from_stay: {mode: walk, minutes: 20}\`（起点自动认领${anchorWord(anchor)}）`,
     )
   }
 }
@@ -107,7 +110,7 @@ export function lintDayClosing(bag: DiagnosticBag, flows: DayFlow[]): void {
     bag.warn(
       flow.line,
       `Day ${flow.index} 晚上回「${anchor.name}」，最后一个事件「${last.title}」在别处 —— 中间这段路没有交代`,
-      '在 ```trip-day 里加 `to_stay: {mode: drive, minutes: 30}`（终点自动认领当晚住处）',
+      `在 \`\`\`trip-day 里加 \`to_stay: {mode: drive, minutes: 30}\`（终点自动认领${anchorWord(anchor)}）`,
     )
   }
 }

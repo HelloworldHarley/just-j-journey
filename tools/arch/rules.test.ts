@@ -388,8 +388,8 @@ const LOCKS: Lock[] = [
     home: ['packages/tripmd/src/blocks.ts', 'packages/tripmd/src/profile.ts'],
   },
   {
-    // tools/ 里的 enrich --profile 是写它的那一个，不在范围里；dev 服务器与构建只问 isProfilePath
-    rule: '哪个文件是个人信息库、读它，只在 datadir（readProfile / isProfilePath）—— dev 服务器与构建不认名字',
+    // tools/ 不在范围：data:check 与 enrich 拿文件名当标签打印，enrich --profile 还要写它
+    rule: '网页、dev 服务器与构建不认个人信息库的文件名 —— 认它、读它只在 datadir（readProfile / isProfilePath）',
     pattern: /\bPROFILE_FILE\b/,
     scope: ['packages/datadir', 'apps/web/src', 'apps/web/vite', 'apps/web/vite.config.ts'],
     home: ['packages/datadir/src/index.ts'],

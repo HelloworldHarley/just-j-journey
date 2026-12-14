@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import { PUBLIC_BUILD } from '../lib/public.ts'
 import { isRecord, json, readStored, useStored, writeStored } from '../lib/storage.ts'
 
 /**
@@ -30,7 +31,9 @@ export function useTripTitle(
   tripId: string,
   fallback: string,
 ): { title: string; setTitle: (v: string) => void; isCustom: boolean } {
-  const custom = useStored(KEY, storedOverrides)[tripId]?.title
+  const stored = useStored(KEY, storedOverrides)[tripId]?.title
+  // 公开版不给改名（首页不画铅笔），以前在这个浏览器里存过的改名也不认 —— 否则改过的人在公开版上改不回来
+  const custom = PUBLIC_BUILD ? undefined : stored
 
   const setTitle = useCallback(
     (v: string) => {

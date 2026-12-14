@@ -467,7 +467,7 @@ place: 旧码头市场
 
 \`\`\`trip-day
 from_stay: {mode: drive, minutes: 30, label: 退房后开去机场}
-to_stay: {mode: flight, minutes: 240, label: 落地开回家}
+to_stay: {mode: flight, minutes: 240, km: 1200, label: 落地开回家, note: 车停在长期停车场}
 \`\`\`
 
 ### 起飞
@@ -496,9 +496,11 @@ detail: 返程
     expect(out.places.find((p) => p.category === 'home')?.coord).toEqual([20.6, 10.1])
   })
 
-  it('起飞卡（返程藏了到达端）之后回家：同样照发', () => {
+  it('起飞卡（返程藏了到达端）之后回家：同样照发，只留交通方式', () => {
     const t = far()
-    expect(legsOf(sanitize(t).trip.days[2]!).closing).toMatchObject({ to: idOf(t, '家'), mode: 'flight', durationMin: null })
+    const closing = legsOf(sanitize(t).trip.days[2]!).closing
+    expect(closing).toMatchObject({ to: idOf(t, '家'), mode: 'flight', durationMin: null, distanceKm: null, geometry: null })
+    expect(absent(closing!, ['label', 'note'])).toEqual([])
   })
 
   it('从酒店出发接带 hide 的起飞卡：照常发，只去说明（不是家）', () => {
