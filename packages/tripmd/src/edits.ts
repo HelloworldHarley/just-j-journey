@@ -118,9 +118,13 @@ export interface ProfileGeo {
  *
  * 记录按解析器的方式找：只看 `profile-places` 块，名字按 `placeKey` 比、同名取第一条。
  * 插在 `address` 的值之后，没有 address 就插在 `name` 之后，顺序 city / coord / city_coord，缩进与这条记录的键对齐。
- * 已经写了的字段一个不覆盖（作者手改过的城市名、坐标是他的决定），跳过并说明；找不到、一行写完的 `{…}` 整条跳过
+ * 已经写了的字段一个不覆盖（作者手改过的城市名、坐标是他的决定），跳过并说明；找不到、一行写完的 `{…}` 整条跳过。
+ * `written` = 真插了行的条目名
  */
-export function setProfileGeo(md: string, wanted: readonly ProfileGeo[]): { md: string; skipped: { name: string; why: string }[] } {
+export function setProfileGeo(
+  md: string,
+  wanted: readonly ProfileGeo[],
+): { md: string; written: string[]; skipped: { name: string; why: string }[] } {
   const records: { rec: Rec; at: Cursor; name: string | undefined }[] = []
   for (const t of lex(md)) {
     if (t.kind !== 'fence' || t.info !== PROFILE_PLACES_BLOCK) continue
@@ -139,6 +143,7 @@ export function setProfileGeo(md: string, wanted: readonly ProfileGeo[]): { md: 
   const { lines, eol } = linesOf(md)
   const inserts: { after: number; text: string[] }[] = []
   const skipped: { name: string; why: string }[] = []
+  const written: string[] = []
   for (const w of wanted) {
     const hit = records.find((r) => r.name !== undefined && placeKey(r.name) === placeKey(w.name))
     if (!hit) {
@@ -162,10 +167,12 @@ export function setProfileGeo(md: string, wanted: readonly ProfileGeo[]): { md: 
       if (isWritten(hit.rec[key])) skipped.push({ name: w.name, why: `已经有 ${key} 了，保留原值` })
       else add.push(`${' '.repeat(col)}${key}: ${value}`)
     }
-    if (add.length > 0) inserts.push({ after: hit.at.lastLineOf(isWritten(hit.rec['address']) ? 'address' : 'name'), text: add })
+    if (add.length === 0) continue
+    inserts.push({ after: hit.at.lastLineOf(isWritten(hit.rec['address']) ? 'address' : 'name'), text: add })
+    written.push(w.name)
   }
 
   // 从后往前插，前面记录的行号才不会被移动
   for (const p of inserts.sort((a, b) => b.after - a.after)) lines.splice(p.after, 0, ...p.text)
-  return { md: lines.join(eol), skipped }
+  return { md: lines.join(eol), written, skipped }
 }

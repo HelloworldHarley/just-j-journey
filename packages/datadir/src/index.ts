@@ -282,19 +282,28 @@ export function assertPublicStage(dir: string): void {
   }
 }
 
-/**
- * 名片引用的本地文件（头像、打赏二维码）有什么问题，data:check 报错、公开版暂存拒绝，两边同一份：
- * - 找不到：线上是一张裂图
- * - 放在行程目录里（有 plan.md 的目录，示范的与名字不合法的也算）：名片原样进公开版，
- *   私密行程目录里的文件一旦随它拷出去，那份行程的目录名（行程 id）也跟着公开了
- */
+/** 名片引用的本地文件（头像、打赏二维码）各自的问题（spaceAssetProblem），data:check 报错、公开版暂存拒绝，两边同一份 */
 export function spaceAssetProblems(root: string, space: NonNullable<SpaceParseResult['space']>): string[] {
-  return spaceAssets(space).flatMap((f) => {
-    const top = f.split('/')[0]!
-    if (f.includes('/') && planFile(root, top) !== null) return [`「${f}」在行程目录「${top}」里 —— 名片的图片放在数据目录根或单独的文件夹（如 tips/）`]
-    if (!hasDataFile(root, f)) return [`「${f}」在数据目录里找不到`]
-    return []
-  })
+  return spaceAssets(space).flatMap((f) => spaceAssetProblem(root, f) ?? [])
+}
+
+/**
+ * 名片引用的一个本地文件为什么不能发出去；null = 能发（公开版 dev 按它放行）。名片原样进公开版：
+ * 暂存按**写的路径**拷（它决定公开 URL），内容来自**真实位置**（符号链接指到的地方）—— 两样都要判：
+ * - 写的路径或真实位置落在行程目录里（有 plan.md 的目录，示范的与名字不合法的也算）：私密行程目录里的文件一旦随它拷出去，
+ *   那份行程的目录名（行程 id）也跟着公开了；名字像图片、实际是某份 plan.md 的链接，原文也跟着出去
+ * - 找不到：线上是一张裂图
+ * - 是个人信息库：它永远不上线
+ */
+export function spaceAssetProblem(root: string, f: string): string | null {
+  const real = insideDir(root, f)
+  if (real === null) return `「${f}」在数据目录里找不到`
+  for (const [top, ...rest] of [f.split('/'), relative(realpathSync(root), real).split(sep)]) {
+    if (rest.length > 0 && planFile(root, top!) !== null) return `「${f}」在行程目录「${top}」里 —— 名片的图片放在数据目录根或单独的文件夹（如 tips/）`
+  }
+  if (!isFile(real)) return `「${f}」在数据目录里找不到`
+  if (isProfilePath(root, f)) return `「${f}」是个人信息库（${PROFILE_FILE}）—— 它永远不上线，名片只引用图片`
+  return null
 }
 
 /** 数据目录里一个文件的文本；不存在、不是普通文件、或真实位置在目录外，返回 null */

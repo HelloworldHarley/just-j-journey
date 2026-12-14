@@ -40,15 +40,15 @@ describe('parseProfile', () => {
   })
 
   it('重名：error 指向第二条的行号，保留第一条', () => {
-    const src = fence('- name: 家', '  coord: 1, 2', '- name: 家', '  coord: 3, 4')
+    const src = fence('- name: 家', '  address: 虚构路 1 号', '- name: 家', '  coord: 3, 4')
     const { profile, diagnostics } = parseProfile(src)
     expect(diagnostics).toEqual([expect.objectContaining({ severity: 'error', line: 4 })])
     expect(diagnostics[0]!.message).toContain('家')
-    expect(profile?.places).toEqual([{ name: '家', coord: [2, 1], cityCoord: null }])
+    expect(profile?.places).toEqual([{ name: '家', address: '虚构路 1 号', coord: null, cityCoord: null }])
   })
 
   it('拼错的键（adress）：error，提示最近的字段 address', () => {
-    const { diagnostics } = parseProfile(fence('- name: 家', '  adress: 虚构路 1 号', '  coord: 1, 2'))
+    const { diagnostics } = parseProfile(fence('- name: 家', '  adress: 虚构路 1 号', '  coord: 1, 2', '  city_coord: 1, 2'))
     expect(diagnostics).toEqual([expect.objectContaining({ severity: 'error', line: 3, hint: '是否想写 `address`？' })])
   })
 
@@ -79,13 +79,20 @@ describe('parseProfile', () => {
     expect(profile?.places).toEqual([{ name: '家', city: '甲城', coord: null, cityCoord: null }])
   })
 
+  it('有门口坐标、没有 city_coord：warning 在这一条的行 —— 公开版没有城市中心可钉，只能退回模糊后的门口', () => {
+    const { diagnostics } = parseProfile(fence('- name: 家', '  city: 甲城', '  coord: 30.5678, 120.1234'))
+    expect(diagnostics).toEqual([expect.objectContaining({ severity: 'warning', line: 2, message: expect.stringContaining('city_coord') })])
+    // 还没查（没有 coord）的不报：enrich --profile 会把两样一起补上
+    expect(parseProfile(fence('- name: 家', '  address: 虚构路 1 号')).diagnostics).toEqual([])
+  })
+
   it('块不是列表：error', () => {
     const { diagnostics } = parseProfile(fence('name: 家'))
     expect(diagnostics).toEqual([expect.objectContaining({ severity: 'error', line: 1 })])
   })
 
   it('没闭合的块：error', () => {
-    const { diagnostics } = parseProfile('```profile-places\n- name: 家\n  coord: 1, 2\n')
+    const { diagnostics } = parseProfile('```profile-places\n- name: 家\n  address: 虚构路 1 号\n')
     expect(diagnostics).toEqual([expect.objectContaining({ severity: 'error', line: 1 })])
   })
 })

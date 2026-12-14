@@ -111,12 +111,13 @@ describe('toIcs 内容', () => {
     expect(unfolded).toContain('费用：门票 ¥1\\,201 × 2（约 1.5 小时）') // 逗号按 RFC 5545 转义
   })
 
-  it('住宅（home）的事件只写名字、不写 GEO —— 订阅链接不在 Access 后面，门口坐标不跟着日历走', () => {
+  it('住宅（home）的事件只写名字、不写 en 与 GEO —— 订阅链接不在 Access 后面，en 常常就是门牌，门口坐标也不跟着日历走', () => {
     const md = edit(load('_example'), 'coord: 35.0035, 135.7663\n  category: hotel', 'coord: 35.0035, 135.7663\n  category: home')
     const evs = vevents(md)
-    const atHome = evs.filter((e) => e.includes('LOCATION:Hotel Unizo Kyoto Shijo'))
+    const atHome = evs.filter((e) => e.includes('LOCATION:京都四条 UNIZO'))
     expect(atHome.length).toBeGreaterThan(0)
     for (const e of atHome) expect(e).not.toContain('GEO:')
+    expect(evs.join('\n')).not.toContain('Hotel Unizo Kyoto Shijo')
     // 别的地点照写 GEO
     expect(evs.find((e) => e.includes('LOCATION:Nishiki Market'))).toContain('GEO:35.005;135.7649')
   })

@@ -270,7 +270,8 @@ export type PlaceResolver = (name: string, line: number, category: CategoryKey) 
 /**
  * 按名字找地点：先找行程自己的地点表；找不到再找个人信息库的住址 —— 补成一个 `home` 地点（名字带城市、精确坐标，
  * 门牌不进行程），记进 `fromProfile`（地点 id → 信息库条目）；都没有才自动建档并提醒，而不是报错中断。
- * 行程地点表里有同名地点时以行程为准，信息库不覆盖行程。补出来的地点按**引用名**登记，同一个名字只补一次
+ * 行程地点表里有同名地点时以行程为准，信息库不覆盖行程。条目的名字（`家`）与补出来的名字（`家（甲城）`）都认，
+ * 先写哪个都一样；同一条住址只补一次
  */
 export function makePlaceResolver(
   bag: DiagnosticBag,
@@ -278,15 +279,16 @@ export function makePlaceResolver(
   profile: Profile | null = null,
   fromProfile: Map<string, ProfilePlace> = new Map(),
 ): PlaceResolver {
+  const entryOf = (key: string): ProfilePlace | undefined =>
+    profile?.places.find((e) => placeKey(e.name) === key) ?? profile?.places.find((e) => placeKey(profilePlaceName(e)) === key)
   return (name, line, category) => {
     const key = placeKey(name)
     const hit = places.get(key)
     if (hit) return hit.id
-    // 补出来的地点按引用名（`家`）登记；直接写它补出来的名字（`家（甲城）`）也是它
-    const shownAs = [...fromProfile.keys()].map((id) => [...places.values()].find((p) => p.id === id)).find((p) => p !== undefined && placeKey(p.name) === key)
-    if (shownAs) return shownAs.id
-    const entry = profile?.places.find((e) => placeKey(e.name) === key)
+    const entry = entryOf(key)
     if (entry) {
+      const done = [...fromProfile].find(([, e]) => e === entry)
+      if (done) return done[0]
       const shown = profilePlaceName(entry)
       // 地点表里已经有一个与补出来的名字完全相同的地点（`家（甲城）`）：那就是它 —— 再补一个，序列化后两条同名
       // 多半是迁移时没删干净的旧地点：照用它，但要说出来 —— 否则信息库的坐标、路线、「还没有坐标」的提醒都悄悄不见了

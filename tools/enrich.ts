@@ -16,7 +16,8 @@
  *    地点坐标一改，旧路线自动失效，绝不会出现「线还连着旧位置」。
  * 2. **运行时零 API 调用**是地图的硬约束。所有网络请求只发生在这个离线工具里。
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { TRANSPORTS, type Place, type TransportMode, type Trip } from '@jjj/schema'
 import {
@@ -72,8 +73,16 @@ const dir = args.positional[0]
 /** 坐标取四位小数（约 10 米）—— 打印给人看的与写进 plan.md / profile.md 的是同一个值 */
 const coordOf = (h: { lat: number; lng: number }): [number, number] => [Number(h.lng.toFixed(4)), Number(h.lat.toFixed(4))]
 
-/** 信息库的过目清单。行程 id 里不会有 `.`，与行程的 `.geocode/<dir>.json` 撞不上 */
-const PROFILE_REVIEW_FILE = join(TOOL_ROOT, '.geocode', `${PROFILE_FILE}.json`)
+/**
+ * 过目清单：--geocode / --profile 查完存在这里，--apply 只读它、不再查 —— 写进去的必须是你看过的那份
+ * （隔一会儿再查，Nominatim 给的可以不一样）。放在工具仓库的 `.geocode/` 里、不进 git；写完就删，下次写之前必须重新查、重新过目。
+ * 按数据目录分开存（文件名带数据目录真实路径的摘要）：换个 JJJ_DATA_DIR 跑一次，既删不掉、也盖不了别的数据目录那份 ——
+ * 信息库那份被冲掉，--apply 只能重查，门牌再送一次 Nominatim。`name` 是行程 id（里面不会有 `.`）或 profile.md，撞不上
+ */
+function reviewFile(name: string): string {
+  const dataKey = createHash('sha256').update(realpathSync(DATA)).digest('hex').slice(0, 12)
+  return join(TOOL_ROOT, '.geocode', `${name}.${dataKey}.json`)
+}
 
 /** 查询失败的原因里会带着查询词（就是门牌）—— 只说是哪一类 */
 const safeWhy = (why: string): string => (why.startsWith('HTTP') ? why : why.startsWith('没查到') ? '没查到' : '网络出错')
@@ -219,16 +228,11 @@ interface Hit {
 /** 存下来待过目的一条：地点按名字认（plan.md 里的写法），坐标原样 */
 type Reviewed = Omit<Hit, 'place'> & { name: string }
 
-/**
- * 过目过的那份清单：--geocode 查完存在这里，--apply 只读它、不再查 —— 写进 plan.md 的必须是你看过的那份
- * （隔一会儿再查，Nominatim 给的可以不一样）。放在工具仓库里、不进 git；写完就删，下次写之前必须重新查、重新过目
- */
-const REVIEW_FILE = join(TOOL_ROOT, '.geocode', `${dir}.json`)
 
 async function geocode(trip: Trip): Promise<void> {
   const missing = missingCoords(trip)
   if (missing.length === 0) {
-    rmSync(REVIEW_FILE, { force: true })
+    rmSync(reviewFile(dir!), { force: true })
     console.log(`${green('✓')} ${dir} 没有缺坐标的地点`)
     return
   }
@@ -267,7 +271,7 @@ async function geocode(trip: Trip): Promise<void> {
 
   const reviewed: Reviewed[] = hits.map(({ place, ...h }) => ({ ...h, name: place.name }))
   mkdirSync(join(TOOL_ROOT, '.geocode'), { recursive: true })
-  writeFileSync(REVIEW_FILE, JSON.stringify({ plan: mdPath, hits: reviewed }, null, 2) + '\n')
+  writeFileSync(reviewFile(dir!), JSON.stringify({ hits: reviewed }, null, 2) + '\n')
   console.log(
     dim(
       `\nplan.md 没动。核对无误后：pnpm enrich ${dir} --geocode --apply —— 写的就是上面这份，不再重新查\n` +
@@ -278,14 +282,13 @@ async function geocode(trip: Trip): Promise<void> {
 
 /** 把过目过的那份清单写回 plan.md。不联网 */
 function applyReviewed(): void {
-  let saved: { plan?: unknown; hits?: Reviewed[] } | null = null
+  let saved: { hits?: Reviewed[] } | null = null
   try {
-    saved = JSON.parse(readFileSync(REVIEW_FILE, 'utf8'))
+    saved = JSON.parse(readFileSync(reviewFile(dir!), 'utf8'))
   } catch {
     saved = null
   }
-  // 清单是给这一份 plan.md 查的：换了数据目录（JJJ_DATA_DIR）的同名行程不能拿来用
-  if (!saved || saved.plan !== mdPath || !Array.isArray(saved.hits)) {
+  if (!saved || !Array.isArray(saved.hits)) {
     die(`没有这份行程过目过的清单 —— 先跑 pnpm enrich ${dir} --geocode，看过结果再 --apply`)
   }
   // 落在行程范围外的几乎必然是同名的另一个地方（Asadero Sinaloa 匹配到了墨西哥）。
@@ -299,7 +302,7 @@ function applyReviewed(): void {
   }
   if (ok.length === 0) die('没有可写入的结果')
   writeCoords(ok)
-  rmSync(REVIEW_FILE)
+  rmSync(reviewFile(dir!))
 }
 
 interface NominatimHit {
@@ -409,7 +412,7 @@ async function geocodeProfile(): Promise<void> {
   }
   const todo = file.profile.places.filter((e) => e.address !== undefined && e.coord === null)
   if (todo.length === 0) {
-    rmSync(PROFILE_REVIEW_FILE, { force: true })
+    rmSync(reviewFile(PROFILE_FILE), { force: true })
     console.log(`${green('✓')} ${PROFILE_FILE} 没有缺坐标的条目`)
     return
   }
@@ -426,7 +429,8 @@ async function geocodeProfile(): Promise<void> {
       continue
     }
     const details = got.top.address
-    const city = cityOf(details)
+    // 城市是作者写的就按他的查城市中心（城市名是他的决定，不能名字写乙城、钉子钉在甲城）；没写才用 Nominatim 认的
+    const city = entry.city ?? cityOf(details)
     let center: NominatimHit | null = null
     if (city) {
       await sleep(1200)
@@ -453,7 +457,7 @@ async function geocodeProfile(): Promise<void> {
   }
 
   mkdirSync(join(TOOL_ROOT, '.geocode'), { recursive: true })
-  writeFileSync(PROFILE_REVIEW_FILE, JSON.stringify({ profile: insideDir(DATA, PROFILE_FILE), hits }, null, 2) + '\n')
+  writeFileSync(reviewFile(PROFILE_FILE), JSON.stringify({ hits }, null, 2) + '\n')
   console.log(
     dim(
       `\n${PROFILE_FILE} 没动。在地图上核对门口坐标后：pnpm enrich --profile --apply —— 写的就是上面这份，不再重新查\n` +
@@ -465,14 +469,13 @@ async function geocodeProfile(): Promise<void> {
 /** 把过目过的那份清单写回 profile.md。不联网 */
 function applyProfile(): void {
   const path = insideDir(DATA, PROFILE_FILE)
-  let saved: { profile?: unknown; hits?: ProfileHit[] } | null = null
+  let saved: { hits?: ProfileHit[] } | null = null
   try {
-    saved = JSON.parse(readFileSync(PROFILE_REVIEW_FILE, 'utf8'))
+    saved = JSON.parse(readFileSync(reviewFile(PROFILE_FILE), 'utf8'))
   } catch {
     saved = null
   }
-  // 清单是给这一份 profile.md 查的：换了数据目录（JJJ_DATA_DIR）就不能拿来用
-  if (!path || !saved || saved.profile !== path || !Array.isArray(saved.hits) || saved.hits.length === 0) {
+  if (!path || !saved || !Array.isArray(saved.hits) || saved.hits.length === 0) {
     die('没有这份 profile.md 过目过的清单 —— 先跑 pnpm enrich --profile，看过结果再 --apply')
   }
   const wanted: ProfileGeo[] = saved.hits.map((h) => ({
@@ -482,9 +485,9 @@ function applyProfile(): void {
     cityCoord: h.cityLat !== null && h.cityLng !== null ? coordOf({ lat: h.cityLat, lng: h.cityLng }) : null,
   }))
   const before = readFileSync(path, 'utf8')
-  const { md: after, skipped } = setProfileGeo(before, wanted)
+  const { md: after, written, skipped } = setProfileGeo(before, wanted)
   for (const s of skipped) console.log(yellow(`⚠ ${s.name}：${s.why}`))
-  if (after === before) die('没有一处可写')
+  if (written.length === 0) die('没有一处可写')
 
   // 解析器是唯一的验证器：过不了就不落盘
   const check = parseProfile(after)
@@ -494,15 +497,15 @@ function applyProfile(): void {
     die('写入后解析不过，已放弃（文件未改动）')
   }
   writeDataFile(DATA, PROFILE_FILE, after)
-  rmSync(PROFILE_REVIEW_FILE)
-  console.log(`\n${green('✓')} ${bold(PROFILE_FILE)} ${dim(`写回 ${wanted.length} 条住址`)}`)
-  for (const w of wanted) console.log(dim(`    ${w.name}：${w.city ?? '（城市没查到）'} · 门口 ${formatLatLng(w.coord)}`))
+  rmSync(reviewFile(PROFILE_FILE))
+  console.log(`\n${green('✓')} ${bold(PROFILE_FILE)} ${dim(`写回 ${written.length} 条住址`)}`)
+  for (const w of wanted.filter((w) => written.includes(w.name))) console.log(dim(`    ${w.name}：${w.city ?? '（城市没查到）'} · 门口 ${formatLatLng(w.coord)}`))
   console.log(dim('\n用到它的行程，家那几段可以算路了：pnpm enrich <行程目录>'))
 }
 
 // ── 派活 ────────────────────────────────────────────────────────
 //
-// 放在文件末尾是必须的，不是风格：顶层 await 会在上方那些 `const`（REVIEW_FILE）
+// 放在文件末尾是必须的，不是风格：顶层 await 会在上方那些模块级 `const`
 // 初始化之前就跑完，写在前面必然撞 TDZ。
 
 if (args.flag('--geocode')) {

@@ -21,6 +21,7 @@ import {
   readTrip,
   scanEntries,
   servedPlan,
+  spaceAssetProblem,
   spaceAssetProblems,
   strayDirs,
   tripDirs,
@@ -145,6 +146,25 @@ describe('spaceAssetProblems', () => {
     expect(problems.filter((p) => p.includes('行程目录'))).toHaveLength(3)
     expect(problems.find((p) => p.includes('images/nope.png'))).toContain('找不到')
     expect(spaceAssetProblems(root, { ...space, tips: [] })).toEqual([])
+  })
+
+  it('写的路径与真实位置都要判：名字像图片、实际指向 profile.md 或行程 plan.md 的符号链接，写在行程目录里、指到外面的，都报', () => {
+    const d = tempTree('assets-real', {
+      'profile.md': '```profile-places\n- name: 家\n```\n',
+      'trip/plan.md': planOf('trip'),
+      'me.png': { link: 'profile.md' },
+      'tips/qr.png': { link: '../trip/plan.md' },
+      'ok.png': 'png',
+      'trip/cover.png': { link: '../ok.png' }, // 写的路径在行程目录里：暂存按写的路径拷，公开 URL 带出行程 id
+    })
+    const space = { name: 'x', links: [], markdown: '', avatar: 'me.png', tips: [{ label: '甲', image: 'tips/qr.png' }, { label: '乙', image: 'ok.png' }] }
+    const problems = spaceAssetProblems(d, space)
+    expect(problems).toHaveLength(2)
+    expect(problems[0]).toContain('个人信息库')
+    expect(problems[1]).toContain('行程目录「trip」')
+    expect(spaceAssetProblem(d, 'ok.png')).toBeNull()
+    expect(spaceAssetProblem(d, 'trip/cover.png')).toContain('行程目录「trip」')
+    removeTrees(d)
   })
 })
 

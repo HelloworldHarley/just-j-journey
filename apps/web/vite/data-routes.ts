@@ -2,7 +2,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { join, posix, resolve, sep } from 'node:path'
 import { VISIBILITIES } from '@jjj/schema'
-import { WEB_BUILD_DIRS, insideDir, isDefaultDataDir, isProfilePath, mimeOf, planFile, readGeometry, readSpace, readTrip, scanEntries, servedPlan, tripDirs, writeDataFile } from '@jjj/datadir'
+import { WEB_BUILD_DIRS, insideDir, isDefaultDataDir, isProfilePath, mimeOf, planFile, readGeometry, readSpace, readTrip, scanEntries, servedPlan, spaceAssetProblem, tripDirs, writeDataFile } from '@jjj/datadir'
 import {
   GEOMETRY_FILE,
   MANIFEST_FILE,
@@ -62,15 +62,29 @@ export function normalizeUrlPath(raw: string): string | null {
 }
 
 /**
+ * vite 的 publicDir（缺省 `public`）。里面的文件发在根路径上 —— `{base}data/…` 归我们管 —— 但 vite 照样认
+ * `{base}public/…` 这第二个地址，原样直出：profile.md、没补全的 plan.md 都绕开了 dataRoute
+ */
+const VITE_PUBLIC_DIR = 'public'
+
+/**
+ * vite 会原样直出、dev 却一律不发的目录：构建产物与 publicDir。**不分大小写**比 —— macOS 的文件系统不分，
+ * vite 的静态服务拿 `/PUBLIC/…`、`/DIST/…` 照样找得到文件
+ */
+const isRawWebDir = (s: DataServer, path: string): boolean =>
+  [...Object.values(WEB_BUILD_DIRS), VITE_PUBLIC_DIR].some((d) => path.toLowerCase().startsWith(`${s.base}${d}/`.toLowerCase()))
+
+/**
  * GET 的分派：规范化后的路径 → 应答；null = 不归我们管，交给 vite。
  *   {base}data/manifest.json   两种模式都现算
  *   {base}data/…               公开版走白名单。完整版：profile.md（个人信息库）404；`<id>/plan.md` 答 servedPlan
  *                              （用到信息库的是补全版）；其余仓库外的数据目录直出，仓库内的越界 404、其余交给 vite 的静态服务
  *   {base}dist/… 等构建产物     一律 404（WEB_BUILD_DIRS）：vite 把整个 apps/web 当静态文件发，过期的产物里有没抹的原文和日历钥匙
+ *   {base}public/…             一律 404（VITE_PUBLIC_DIR）：public/data 的第二个地址。这两样不分大小写（isRawWebDir）
  * 公开版下 `{base}data/` 之内的路径**永远**在这里答完，不会落到 vite —— vite 服务的 public/data 是全量数据。
  */
 export function dataRoute(s: DataServer, path: string): Reply | null {
-  if (Object.values(WEB_BUILD_DIRS).some((d) => path.startsWith(`${s.base}${d}/`))) return text(404, '')
+  if (isRawWebDir(s, path)) return text(404, '')
   const prefix = `${s.base}data/`
   if (!path.startsWith(prefix)) return null
   const rel = path.slice(prefix.length)
@@ -119,7 +133,8 @@ export function publicRoute(root: string, rel: string): Reply {
   if (rest.length === 0 && id && (file === PLAN_FILE || file === GEOMETRY_FILE)) return publicTripFile(root, id, file)
   if (rel === SPACE_FILE) return fileRoute(root, rel)
   const space = readSpace(root)?.space
-  if (space && spaceAssets(space).includes(rel)) return fileRoute(root, rel)
+  // 与 build:public 同一道检查（spaceAssetProblem）：名片引用的文件实际是 profile.md 或某份 plan.md 时，暂存会拒绝，这里也不发
+  if (space && spaceAssets(space).includes(rel) && spaceAssetProblem(root, rel) === null) return fileRoute(root, rel)
   return text(404, '公开版没有这个文件')
 }
 

@@ -91,6 +91,20 @@ describe('dataRoute（分派）', () => {
     // 名字只是前缀相同的不算
     expect(dataRoute(full(), '/distant/x.js')).toBeNull()
   })
+  it('vite 的 public 目录换个地址（{base}public/…）也一律 404 —— 那是 public/data 的第二个地址，绕开上面每一条（profile.md、没补全的 plan.md）', () => {
+    for (const s of [pub(), full(), { ...full(), base: '/jjj/' }]) {
+      for (const rel of ['public/data/profile.md', 'public/data/pub/plan.md', 'public/favicon.svg']) {
+        expect(dataRoute(s, `${s.base}${rel}`)?.status, `${s.base}${rel}`).toBe(404)
+      }
+    }
+    expect(dataRoute(full(), normalizeUrlPath('/%70ublic/data/profile.md')!)?.status).toBe(404)
+    // macOS 的文件系统不分大小写，vite 的静态服务照样找得到：大小写换了也一样挡
+    for (const p of ['/PUBLIC/data/profile.md', '/Public/data/pub/plan.md', '/DIST/index.html', '/Dist-Public/data/x', '/JJJ/public/x']) {
+      const s = p.startsWith('/JJJ/') ? { ...full(), base: '/jjj/' } : full()
+      expect(dataRoute(s, p)?.status, p).toBe(404)
+    }
+    expect(dataRoute(full(), '/publications/x.js')).toBeNull()
+  })
   it('base 子路径：只认 {base}data/', () => {
     const sub: DataServer = { ...pub(), base: '/jjj/' }
     expect(dataRoute(sub, '/data/pub/plan.md')).toBeNull()
@@ -117,7 +131,8 @@ describe('dataRoute：个人信息库', () => {
       'alias.md': { link: 'profile.md' },
       'home/plan.md': homeText,
       'pub/plan.md': tripAt('pub', 'public'),
-      'space.md': '---\nname: 测试\n---\n',
+      'space.md': '---\nname: 测试\navatar: me.png\n---\n',
+      'me.png': { link: 'profile.md' }, // 名片头像，实际指向 profile.md
       'pubhome/plan.md': readFileSync(join(import.meta.dirname, '../../../packages/tripmd/test/fixtures/profile-home.md'), 'utf8').replace('id: t\n', 'id: pubhome\n'),
     })
   })
@@ -148,8 +163,8 @@ describe('dataRoute：个人信息库', () => {
     expect(body(r)).toContain('coord: 30.5, 120.1')
     expect(body(r)).not.toMatch(/虚构路 1 号|30\.5678|120\.1234/)
   })
-  it('公开版：profile.md 404', () => {
-    for (const rel of ['profile.md', 'alias.md']) expect(dataRoute(at(false, true), `/data/${rel}`)?.status, rel).toBe(404)
+  it('公开版：profile.md 404 —— 名片头像是指向它的符号链接也一样', () => {
+    for (const rel of ['profile.md', 'alias.md', 'me.png']) expect(dataRoute(at(false, true), `/data/${rel}`)?.status, rel).toBe(404)
   })
 })
 

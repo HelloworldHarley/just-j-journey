@@ -57,7 +57,7 @@ frontmatter 一行：`visibility: public` 进公开版（抹过）；`private` �
 | `links` | 否 | `{label, url}` 列表 → 名片上的链接 chip |
 | `tips` | 否 | 打赏入口：`{label, image}` 二维码图片 或 `{label, url}` 链接，**二选一**；有一项就长出「☕ 打赏」按钮，点开底部抽屉；公开版与完整版都显示 |
 
-`data:check` 会检查 `avatar` 与 `tips[].image` 指向的文件真的在数据目录里，否则线上是一张裂图。本地路径必须相对数据目录：`./avatar.png` 会被规范成 `avatar.png`，以 `/` 开头或带 `..` 的会被警告并忽略。名片的文件原样进公开版，所以只认图片（png / jpg / webp / svg），也不能放在行程目录里（`<行程>/cover.png` 会把那份行程的目录名带出去，哪怕它是私密的）：前者警告并忽略，后者 `data:check` 报错、`build:public` 拒绝。
+`data:check` 会检查 `avatar` 与 `tips[].image` 指向的文件真的在数据目录里，否则线上是一张裂图。本地路径必须相对数据目录：`./avatar.png` 会被规范成 `avatar.png`，以 `/` 开头或带 `..` 的会被警告并忽略。名片的文件原样进公开版，所以只认图片（png / jpg / webp / svg），也不能放在行程目录里（`<行程>/cover.png` 会把那份行程的目录名带出去，哪怕它是私密的）：前者警告并忽略，后者 `data:check` 报错、`build:public` 拒绝。写的路径与真实位置都算：名字是图片、实际指向 `profile.md` 或行程目录里文件的符号链接，写在行程目录里、指到别处的，同样报错、拒绝。
 
 ### `profile.md`（个人信息库）
 
@@ -65,6 +65,7 @@ frontmatter 一行：`visibility: public` 进公开版（抹过）；`private` �
 
 - **它永不上线。** 完整站、公开站、本地开发服务器都不发它（直链 404），构建产物里也没有它；网站上的 plan.md 是补全后的，里面有住址的名字和坐标，**没有门牌**。
 - **完整站**：家钉在门口，进出家的那几段可以算真实路线（`pnpm enrich <行程目录>`，坐标查好之后）。**公开站**：家钉在城市中心，那几段画虚线，只留交通方式；门牌与门口坐标进抹净检查的黑名单。
+- **城市中心**：公开站钉在 `city_coord`；有门口坐标却没有它时，`data:check` 提醒（公开站只能退回门口坐标取 1 位小数）。
 - **查坐标**：门牌填好后 `JJJ_DATA_DIR=$D pnpm enrich --profile`，核对后 `JJJ_DATA_DIR=$D pnpm enrich --profile --apply` 写回（在工具仓库里跑；两次都要带 `JJJ_DATA_DIR`）。这一步把门牌发给 OpenStreetMap 的公共查询服务，每条一次；屏幕和过目清单上只有住址的名字、城市与坐标，没有门牌。行程的 `--geocode` 永远不碰它。
 
 ## 三、抹除规则速查
@@ -156,7 +157,7 @@ npx wrangler pages project create <full>    --production-branch main   # 完整�
 
 ### 完整站的日历订阅（可选）
 
-完整站挡在 Access 后面，日历 App 轮询订阅地址时带不了登录态，只会拿到登录页。做法和 Google 日历的「私密 iCal 地址」一样：订阅文件另放一份到带钥匙的路径 `cal/<钥匙>/<行程>.ics`，Access 只对 `cal/` 放行。地址里的钥匙猜不到，**链接本身就是钥匙**：拿到链接的人不用登录就能看到那份行程的完整日历（含硬约束的备注），只发给自己和同行的人。住宅（自己家、朋友家）的事件只写地点名、不写坐标（`GEO`），门口坐标不跟着订阅走。每份行程的钥匙各不相同，由下面这个总密钥派生：把一份行程的链接给旅伴，对方换个行程 id 也拿不到别的行程。
+完整站挡在 Access 后面，日历 App 轮询订阅地址时带不了登录态，只会拿到登录页。做法和 Google 日历的「私密 iCal 地址」一样：订阅文件另放一份到带钥匙的路径 `cal/<钥匙>/<行程>.ics`，Access 只对 `cal/` 放行。地址里的钥匙猜不到，**链接本身就是钥匙**：拿到链接的人不用登录就能看到那份行程的完整日历（含硬约束的备注），只发给自己和同行的人。住宅（自己家、朋友家）的事件只写地点名 —— 不写 `en`（它常常就是门牌），也不写坐标（`GEO`），门牌和门口坐标都不跟着订阅走。每份行程的钥匙各不相同，由下面这个总密钥派生：把一份行程的链接给旅伴，对方换个行程 id 也拿不到别的行程。
 
 1. 生成密钥：`openssl rand -hex 24`（48 位，至少要 24 位，只能有字母数字 `_` `-`）。
 2. 数据仓库 Secrets 加 `JJJ_CALENDAR_TOKEN` = 这串密钥。工作流只把它交给完整版构建那一步；公开版构建里出现它会直接报错。
@@ -172,6 +173,7 @@ npx wrangler pages project create <full>    --production-branch main   # 完整�
 1. **先在本地用新版本跑一遍你的数据**：工具仓库切到那个 tag（或最新的 main），`JJJ_DATA_DIR=$D pnpm data:check && JJJ_DATA_DIR=$D pnpm build:public`。新版本可能把以前只提醒的写法改成报错（比如拼错的键离某个会影响结果的字段最近时），也可能改了抹除规则 —— 本地过了再推，线上那次构建就不会卡住。
 2. **抹除规则变了，先改数据、再改 tag。** 比如长途的 `hide`：没写就两端公开。要先在数据里给去程、返程写好 `hide`、推上去，再改 tag —— 顺序反了，中间那次构建会把家门口的机场发出去。
 3. 改 `JJJ_TOOL_REF`，推上去。日历订阅的钥匙改过派生方式的版本，升级后已有的订阅要重订一次（发版说明里会写）。
+4. **模板里的检查步骤一起抄过去。** v0.14.2 起模板在部署之前多了一步「Keep the personal profile off both sites」：两份产物里只要有名叫 `profile.md`、或内容与它逐字节相同的文件就停下，什么都不发。它写在你的数据仓库里、不随工具版本走 —— `JJJ_TOOL_REF` 哪天退回不认识信息库的旧版本（v0.14.0 之前），它会被原样拷进完整站，靠这一步拦住。
 
 示范行程 `showcase-seattle-2026-10` 是从一份真实行程抹出来的：`JJJ_DATA_DIR=$D pnpm showcase:refresh <trip-id>`（产物永远写进工具仓库自己的 `apps/web/public/data/showcase-seattle-2026-10`），重跑后 `git diff` 一眼看出抹没抹干净。
 
@@ -184,6 +186,7 @@ npx wrangler pages project create <full>    --production-branch main   # 完整�
 - [ ] 住宿 / 租车卡有金额；去程、返程的票面没有票价
 - [ ] 地图上民宿针落在约 1 公里格点、家落在约 10 公里格点，进出民宿和家那几段是虚线；从家出门、回家那几段只有交通方式，没有时长和说明
 - [ ] 资料页没有日历 chip；直链 `data/<id>/calendar.ics` 404
+- [ ] 直链 `data/profile.md` 404（完整站登录后也是）
 - [ ] `data/<id>/plan.md` 里没有 `trip-constraints` 块、没有 `number:` / `seat:`；`price:` 只出现在行程中间（没写 `hide`）的长途上
 
 完整站：

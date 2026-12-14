@@ -67,6 +67,12 @@ export function parseProfile(src: string): ProfileParseResult {
       seen.set(key, at.line)
       if (!isWritten(rec['address']) && !isWritten(rec['coord'])) {
         bag.warn(at.line, `住址「${v.name}」既没有 address 也没有 coord：查不了坐标，地图上也画不出来`, '写上门牌 `address:`，再跑 `pnpm enrich --profile`')
+      } else if (v.coord && !isWritten(rec['city_coord'])) {
+        bag.warn(
+          at.line,
+          `住址「${v.name}」有门口坐标、没有 city_coord：公开版没有城市中心可钉，只能把门口坐标取 1 位小数`,
+          '手填城市中心 `city_coord:`（纬度在前）—— `pnpm enrich --profile` 只查还没有 coord 的住址',
+        )
       }
       places.push({
         name: v.name,

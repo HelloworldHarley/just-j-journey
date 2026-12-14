@@ -69,9 +69,12 @@ function dateStamp(date: string, dayOffset = 0): string {
 /**
  * LOCATION 是这份 .ics 的核心价值 —— Apple Calendar 靠它算「该出发了」。
  * 英文名对地图服务命中率更高；有坐标时用 GEO 属性补一道保险。
+ * 住宅例外，只写名字、不写 GEO：订阅链接不在 Access 后面（旅伴、Apple / Google 的服务器都拿得到），
+ * 而住宅的 en 常常就是门牌 —— 门牌与门口坐标都不跟着日历走
  */
-function locationOf(place: Place | undefined): string | null {
-  return place ? placeQuery(place) : null
+function locationOf(place: Place | undefined): { text: string; geo: [number, number] | null } | null {
+  if (!place) return null
+  return isHome(place) ? { text: place.name, geo: null } : { text: placeQuery(place), geo: place.coord }
 }
 
 function push(lines: string[], key: string, value: string): void {
@@ -151,9 +154,8 @@ function eventBlock(
 
   const loc = locationOf(place)
   if (loc) {
-    push(L, 'LOCATION', esc(loc))
-    // 住宅不写 GEO：订阅链接不在 Access 后面（旅伴、Apple / Google 的服务器都拿得到），门口坐标不跟着日历走
-    if (place?.coord && !isHome(place)) push(L, 'GEO', formatLatLng(place.coord, ';'))
+    push(L, 'LOCATION', esc(loc.text))
+    if (loc.geo) push(L, 'GEO', formatLatLng(loc.geo, ';'))
   }
 
   const desc = describeEvent(day, ev, places)

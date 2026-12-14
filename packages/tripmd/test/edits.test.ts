@@ -140,6 +140,12 @@ describe('setProfileGeo', () => {
     expect(md).toBe(PROFILE.replace('    address: 虚构路 1 号\n', '    address: 虚构路 1 号\n    coord: 30.5678, 120.1234\n'))
   })
 
+  it('written 只列真插了行的记录：整条跳过的、字段全有的不算', () => {
+    const full = PROFILE.replace('    address: 虚构街 2 号\n    coord: 31.2, 121.5\n', '    address: 虚构街 2 号\n    city: 甲城\n    coord: 31.2, 121.5\n    city_coord: 30.4871, 120.0512\n')
+    const { written } = setProfileGeo(full, [geo('家'), geo('爸妈家'), geo('不存在'), geo('一行家')])
+    expect(written).toEqual(['家'])
+  })
+
   it('城市名要引号时加引号（YAML 会把 `a: b` 读成键值）', () => {
     const { md } = setProfileGeo(PROFILE, [{ ...geo('家'), city: 'St. Louis: Downtown' }])
     expect(parseProfile(md).profile!.places[0]!.city).toBe('St. Louis: Downtown')

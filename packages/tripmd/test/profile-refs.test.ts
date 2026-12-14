@@ -147,6 +147,18 @@ describe('从个人信息库补全住址', () => {
     expect(parse(serialize(t)).trip).toEqual(t)
   })
 
+  it('先写补出来的名字（home: 家（甲城））、后写「家」：都是信息库那一条 —— 与先后无关，不建空地点、不误报「用的是地点表里的」', () => {
+    const events = ['### 回家', '', '```trip-event', 'time: "20:00"', 'category: home', 'place: 家', '```', ''].join('\n')
+    const r = parse(plan({ home: '家（甲城）', events }), { profile: PROFILE })
+    const t = ok(r)
+    const home = t.places.find((p) => p.id === t.home)
+    expect(home).toEqual({ id: home!.id, name: '家（甲城）', coord: [120.1234, 30.5678], category: 'home' })
+    expect(t.days[0]!.events.find((e) => e.title === '回家')!.placeId).toBe(t.home)
+    expect(r.fromProfile.get(home!.id)).toBe(PROFILE.places[0])
+    expect(undeclared(r)).toEqual([])
+    expect(r.diagnostics.filter((d) => d.message.includes('用的是地点表里'))).toEqual([])
+  })
+
   // 信息库的住址往往离行程很远（家在甲城，行程在千里之外）：离群检查不该拿它报到 frontmatter 或第 1 行
   it('补出来的地点不进离群检查', () => {
     const far = { places: [{ name: '家', city: '甲城', coord: [-80, -40] as [number, number], cityCoord: null }] }
