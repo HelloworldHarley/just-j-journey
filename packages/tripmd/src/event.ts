@@ -1,4 +1,5 @@
 import { BOOKING_STATUSES, FLAGS, PERIOD_ZH, type Day, type TripEvent } from '@jjj/schema'
+import { legsOf } from './resolve.ts'
 import { formatMinutes } from './values.ts'
 
 /**
@@ -54,7 +55,8 @@ export function eventGap(prev: Timed, next: Timed, legMinutes?: number | null): 
 }
 
 /**
- * 当天有时刻的安排从几点到几点：日头的时间范围、周视图的轴、首页构成条的柱高都用它。
+ * 当天有时刻的安排从几点到几点 —— 只看卡片。周视图的轴用它：那里不画通勤，轴只跟着画出来的卡片走。
+ * 日头的时间范围、首页竖条的高度要从出门算到回到住处，用 `dayWindow`。
  * **全天事件不算** —— 周游券的名义窗口是 00:00–24:00，算进来这天永远是「00:00–24:00」，
  * 真正有事的十几个小时反而被压扁。时段窗口算（它确实占着那段时间）
  */
@@ -62,6 +64,31 @@ export function daySpan(day: Pick<Day, 'events'>): { from: number; to: number } 
   const timed = day.events.filter((e) => !isAllDay(e))
   if (timed.length === 0) return null
   return { from: Math.min(...timed.map((e) => e.startMin)), to: Math.max(...timed.map((e) => e.endMin)) }
+}
+
+/**
+ * 当天几点从住处出门、几点回到住处：开场通勤（`from_stay`）从第一个事件的开始倒推，
+ * 收尾通勤（`to_stay`）从最后一个事件的结束顺推。列表的通勤条把它写成提示，`dayWindow` 把它算进当天。
+ *
+ * 推不出就是 null：没有那段路（这一头有专门的卡片，比如「到家」）、没写分钟数、
+ * 那一头是时段或全天事件（名义窗口不是钟点，倒推出来的数没有意义）
+ */
+export function edgeTimes(day: Pick<Day, 'events' | 'legs'>): { leave: number | null; back: number | null } {
+  const { opening, closing } = legsOf(day)
+  const first = day.events[0]
+  const last = day.events.at(-1)
+  return {
+    leave: opening?.durationMin != null && first && !isFuzzyTime(first) ? first.startMin - opening.durationMin : null,
+    back: closing?.durationMin != null && last && !isFuzzyTime(last) ? last.endMin + closing.durationMin : null,
+  }
+}
+
+/** 当天从出门到回到住处：`daySpan` 两头接上 `edgeTimes`。日头的时间范围、首页竖条的高度都用它 */
+export function dayWindow(day: Pick<Day, 'events' | 'legs'>): { from: number; to: number } | null {
+  const span = daySpan(day)
+  if (!span) return null
+  const { leave, back } = edgeTimes(day)
+  return { from: Math.min(span.from, leave ?? span.from), to: Math.max(span.to, back ?? span.to) }
 }
 
 /** 卡片、周视图、地图地点卡、日历导出里的时间文字：全天 / 时段的中文 / 开始钟点 */

@@ -34,6 +34,15 @@ describe('buildTimeline', () => {
     expect(rows.at(-1)).toMatchObject({ kind: 'leg', edge: 'closing', slackMin: null, gapMin: null })
   })
 
+  it('开场段带上几点出门、收尾段带上几点回到住处；中间的路没有钟点', () => {
+    const rows = buildTimeline(day([ev('a', 700, 745), ev('b', 755, 830)], [leg(null, 70), leg('a', 10), leg('b', 50)]))
+    expect(rows.flatMap((r) => (r.kind === 'leg' ? [[r.edge, r.at]] : []))).toEqual([
+      ['opening', 630],
+      [null, null],
+      ['closing', 880],
+    ])
+  })
+
   it('有通勤段走 leg 行并算余量：空档 60 − 路上 45 = 15', () => {
     const rows = buildTimeline(day([ev('a', 600, 660), ev('b', 720, 780)], [leg('a', 45)]))
     expect(rows[1]).toMatchObject({ kind: 'leg', edge: null, slackMin: 15, gapMin: 60 })

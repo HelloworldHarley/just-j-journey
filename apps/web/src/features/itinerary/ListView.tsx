@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, MoveRight, Sunrise as SunriseIcon, Sunset as SunsetIcon } from 'lucide-react'
 import type { Day, Trip } from '@jjj/schema'
-import { daySpan, resolveDetails } from '@jjj/tripmd'
+import { dayWindow, resolveDetails } from '@jjj/tripmd'
 import { DayTimeline } from './DayTimeline.tsx'
 import { Markdown } from '../../components/Markdown.tsx'
 import { dayLabel, shortDate, spanLabel } from '../../lib/format.ts'
@@ -20,7 +20,7 @@ const DETAIL_MODES = ['full', 'brief'] as const
 
 export default function ListView({ trip }: { trip: Trip }) {
   const places = useMemo(() => new Map(trip.places.map((p) => [p.id, p])), [trip.places])
-  // 设置「家」收起的家那段：只换掉交给时间轴的路，事件、筛选、模块归属仍按原行程
+  // 设置「家」收起的家那段：只换掉交给时间轴和日头的路（日头的时间范围从出门算起，收起了就不算），事件、筛选、模块归属仍按原行程
   const { trip: shown } = useHomeView(trip)
   const favorites = useFavorites(trip.id)
   const today = todayIso(trip.timezone)
@@ -77,7 +77,7 @@ export default function ListView({ trip }: { trip: Trip }) {
               className="scroll-mt-[var(--chrome-h)] pt-11"
             >
               <DayHeader
-                day={day}
+                day={shown.days[i]!}
                 isToday={day.date === today}
                 events={events}
                 detail={detail}
@@ -135,7 +135,8 @@ function DayHeader({
 }) {
   const [open, setOpen] = useState(false)
   const expanded = detail || open
-  const span = daySpan(day)
+  // 从出门算到回到住处 —— 与通勤条上的钟点同一个出处（tripmd 的 edgeTimes）
+  const span = dayWindow(day)
   const foldable = !minimal && (Boolean(span) || events.length > 0 || Boolean(day.intro))
 
   return (

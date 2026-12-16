@@ -3,13 +3,15 @@ import type { Trip, TripEvent } from '@jjj/schema'
 import {
   POINT_MIN,
   bookingState,
+  dayWindow,
   daySpan,
+  edgeTimes,
   eventGap,
   isTentative,
   timeLabel,
 } from '../src/event.ts'
 import { parse } from '../src/parse.ts'
-import { summarize } from '../src/summary.ts'
+import { dayComposition, summarize } from '../src/summary.ts'
 import { categoryOfMode, journeyMode, nightsOf, resolveDetails, ticketOf } from '../src/resolve.ts'
 import {
   MIN_PER_DAY,
@@ -21,7 +23,7 @@ import {
   WEEKDAY_ZH,
 } from '../src/values.ts'
 import type { Diagnostic } from '../src/diagnostics.ts'
-import { makeEvent } from './support/index.ts'
+import { makeDay, makeEvent, makeLeg } from './support/index.ts'
 
 /**
  * 事件的时间与状态：空档、余量、重叠怎么算，时段叫什么，待订算不算，票面画不画。
@@ -43,6 +45,16 @@ const event = (title: string, ...lines: string[]): string =>
 
 const day1 = (...events: string[]): string => `## Day 1 · 2026-10-01\n${events.join('')}`
 const messages = (ds: Diagnostic[], text: string): string[] => ds.filter((d) => d.message.includes(text)).map((d) => d.message)
+
+const tev = (id: string, startMin: number, endMin: number, timeKind: TripEvent['timeKind'] = 'exact'): TripEvent =>
+  makeEvent({ id, startMin, endMin, timeKind })
+const eleg = (afterEventId: string | null, durationMin: number | null) =>
+  makeLeg({ id: `leg-${afterEventId}`, afterEventId, durationMin })
+/** 10:30 出门、开 70 分钟到第一站 11:40；最后一站 13:50 结束，开 50 分钟回到住处 14:40 */
+const commuteDay = makeDay({
+  events: [tev('a', 700, 745), tev('b', 755, 830)],
+  legs: [eleg(null, 70), eleg('a', 10), eleg('b', 50)],
+})
 
 describe('两个事件之间：空档、余量、重叠只有一种算法', () => {
   const ev = (startMin: number, endMin: number, timeKind: TripEvent['timeKind'] = 'exact'): TripEvent =>
@@ -90,6 +102,37 @@ describe('两个事件之间：空档、余量、重叠只有一种算法', () =
     const day = { events: [ev(0, MIN_PER_DAY, 'allday'), ev(540, 600), ev(780, 1080, 'period')] }
     expect(daySpan(day)).toEqual({ from: 540, to: 1080 })
     expect(daySpan({ events: [ev(0, MIN_PER_DAY, 'allday')] })).toBeNull()
+  })
+
+  it('出门与回到住处：开场段从第一站的开始倒推，收尾段从最后一站的结束顺推', () => {
+    expect(edgeTimes(commuteDay)).toEqual({ leave: 630, back: 880 })
+  })
+
+  it('推不出就是 null：没有那段路（那一头有专门的卡片）、没写分钟数', () => {
+    expect(edgeTimes(makeDay({ events: [tev('a', 600, 660)] }))).toEqual({ leave: null, back: null })
+    expect(edgeTimes(makeDay({ events: [tev('a', 600, 660)], legs: [eleg(null, null), eleg('a', null)] }))).toEqual({
+      leave: null,
+      back: null,
+    })
+  })
+
+  it('那一头是时段或全天事件：名义窗口不是钟点，推不出', () => {
+    const day = makeDay({
+      events: [tev('a', 780, 1080, 'period'), tev('b', 0, MIN_PER_DAY, 'allday')],
+      legs: [eleg(null, 30), eleg('b', 30)],
+    })
+    expect(edgeTimes(day)).toEqual({ leave: null, back: null })
+  })
+
+  it('当天窗口 = 跨度两头接上出门、回到住处；没有通勤时就是跨度', () => {
+    expect(dayWindow(commuteDay)).toEqual({ from: 630, to: 880 })
+    const plain = makeDay({ events: [tev('a', 700, 745)] })
+    expect(dayWindow(plain)).toEqual(daySpan(plain))
+    expect(dayWindow(makeDay({ events: [], legs: [eleg(null, 30)] }))).toBeNull()
+  })
+
+  it('首页竖条的跨度从出门算到回到住处', () => {
+    expect(dayComposition(commuteDay).span).toBe(880 - 630)
   })
 
   it('时间点事件的名义时长按用途给，表在一处', () => {
