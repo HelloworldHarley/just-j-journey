@@ -65,7 +65,7 @@ export function geocodeQueries(place: Pick<Place, 'name' | 'nameEn'>): string[] 
  * 返回 `⚠ 理由；理由`，看着可信时是空串
  */
 export function judgeHit(input: {
-  place: Pick<Place, 'nameEn'>
+  place: Pick<Place, 'nameEn' | 'area'>
   query: string
   queries: string[]
   addresstype?: string
@@ -83,7 +83,8 @@ export function judgeHit(input: {
   const dropped = words(full) - words(query)
   if (!byStreet && dropped >= 2) doubts.push(`查询词从 ${words(full)} 个词砍到 ${words(query)} 个才查到`)
   if (address !== null && !byStreet) doubts.push('按店名查到的，可能是同名的另一家分店')
-  if (addresstype && COARSE.has(addresstype)) doubts.push(`只匹配到 ${addresstype} 中心`)
+  // 区域地点（area）要的就是片区 / 城市的中心，那不是疑点
+  if (addresstype && COARSE.has(addresstype) && !place.area) doubts.push(`只匹配到 ${addresstype} 中心`)
   if (inBox === false) doubts.push('落在行程范围之外')
   return doubts.length ? `⚠ ${doubts.join('；')}` : ''
 }

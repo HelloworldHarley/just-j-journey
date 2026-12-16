@@ -65,26 +65,36 @@ export interface RouteNeed {
 }
 
 /**
+ * 两头都挂着地点、且哪一头都不是区域（`area`）的 leg —— 算路（routableLegs）和认领记录（matchRoutes）的同一个入口。
+ * 区域只知道在哪一片：还没定是哪家的店，以及公开版里模糊掉的家和民宿（sanitize 把它们标成区域）。
+ * 进出它的路没有真实道路可画，一律虚线；同一个入口挡住，enrich 不请求、体检不计、地图不填、公开版不带（Harley 2026-12-16）
+ */
+function* legsWithRoads(trip: Trip): Generator<{ leg: Leg; from: Place; to: Place }> {
+  const byId = new Map(trip.places.map((p) => [p.id, p]))
+  for (const day of trip.days) {
+    for (const leg of day.legs) {
+      const from = leg.from === null ? undefined : byId.get(leg.from)
+      const to = leg.to === null ? undefined : byId.get(leg.to)
+      if (!from || !to || from.area || to.area) continue
+      yield { leg, from, to }
+    }
+  }
+}
+
+/**
  * 值得去算真实路线的那些 leg —— enrich 的工作清单，也是体检的分母。
  *
- * 三种排除都是「算不出来」而不是「懒得算」：不在 `ROUTE_PROFILE` 里的方式
+ * 几种排除都是「算不出来」而不是「懒得算」：区域那一端没有确定的位置（`legsWithRoads`）；不在 `ROUTE_PROFILE` 里的方式
  * （轨道 / 公交 / 轮渡 / 飞行）没有公开线路几何；端点缺坐标无从算起；
  * 首尾同点没有路可言。住宅（自己家、朋友家）**照样算**：完整版只给自己看，尽量每段都画真实道路
- * （Harley 2026-12-11）；公开版里被模糊的地点那一端的路线由 `publicPlan` 一律丢掉，画虚线。
+ * （Harley 2026-12-11）；公开版里它们被模糊成区域，那一端的路线由区域这条规则挡掉，画虚线。
  * **一段 leg 一条**，同一对地点在不同天重复出现会重复计数，请求前由调用方按 key 去重即可。
  */
 export function routableLegs(trip: Trip): RouteNeed[] {
-  const byId = new Map(trip.places.map((p) => [p.id, p]))
   const out: RouteNeed[] = []
-  for (const day of trip.days) {
-    for (const leg of day.legs) {
-      if (!leg.from || !leg.to || !(leg.mode in ROUTE_PROFILE)) continue
-      const from = byId.get(leg.from)
-      const to = byId.get(leg.to)
-      if (!from?.coord || !to?.coord) continue
-      if (sameCoord(from.coord, to.coord)) continue
-      out.push({ key: routeKey(leg.mode, leg.from, leg.to), mode: leg.mode, from, to })
-    }
+  for (const { leg, from, to } of legsWithRoads(trip)) {
+    if (!(leg.mode in ROUTE_PROFILE) || !from.coord || !to.coord || sameCoord(from.coord, to.coord)) continue
+    out.push({ key: routeKey(leg.mode, from.id, to.id), mode: leg.mode, from, to })
   }
   return out
 }
@@ -116,11 +126,11 @@ interface RouteMatch {
 }
 
 /** 一条记录的判定。形状不对的算解不开 —— 绝不让 `decodePolyline` 碰到不是字符串的 poly（那会抛） */
-function judgeRoute(rec: unknown, from: Place | undefined, to: Place | undefined): RouteMatch['status'] {
+function judgeRoute(rec: unknown, from: Place, to: Place): RouteMatch['status'] {
   const r = rec as Partial<Record<keyof GeometryRecord, unknown>> | null
   if (typeof r !== 'object' || r === null || typeof r.poly !== 'string' || !isLngLat(r.from) || !isLngLat(r.to)) return 'broken'
   // 端点校验：地点坐标改过之后，旧路线连的还是旧位置 —— 让它失效
-  if (!sameCoord(r.from, from?.coord) || !sameCoord(r.to, to?.coord)) return 'stale'
+  if (!sameCoord(r.from, from.coord) || !sameCoord(r.to, to.coord)) return 'stale'
   return decodePolyline(r.poly).length < 2 ? 'broken' : 'used'
 }
 
@@ -129,15 +139,11 @@ function judgeRoute(rec: unknown, from: Place | undefined, to: Place | undefined
  * 共用这一份判定，两边不会各有一套「什么算对得上」。
  */
 function* matchRoutes(trip: Trip, doc: GeometryDoc): Generator<RouteMatch> {
-  const byId = new Map(trip.places.map((p) => [p.id, p]))
-  for (const day of trip.days) {
-    for (const leg of day.legs) {
-      if (!leg.from || !leg.to) continue
-      const key = routeKey(leg.mode, leg.from, leg.to)
-      const rec = doc.routes[key]
-      if (rec === undefined) continue
-      yield { leg, key, rec, status: judgeRoute(rec, byId.get(leg.from), byId.get(leg.to)) }
-    }
+  for (const { leg, from, to } of legsWithRoads(trip)) {
+    const key = routeKey(leg.mode, from.id, to.id)
+    const rec = doc.routes[key]
+    if (rec === undefined) continue
+    yield { leg, key, rec, status: judgeRoute(rec, from, to) }
   }
 }
 
@@ -168,18 +174,18 @@ export function mergeGeometry(trip: Trip, raw: unknown): MergeReport | null {
  * 精确起终点坐标。plan.md 里抹掉、模糊掉的东西，原样拷 geometry.json 就等于从旁路又发了一遍。
  * 拿**抹除并重新解析后**的 trip 来过滤：民宿 id 变了、坐标模糊了，那几段对不上自然被丢掉；
  * 留下的每一条，地图本来就会画。一条都不剩时返回 null，调用方不写文件。
- * `drop`：这些地点那一端的记录不留，端点对不对得上都一样 —— 公开版传被模糊的地点（坐标本来只写到
- * 公开精度时，模糊后端点照样对得上，单靠比坐标挡不住）。
+ * 被模糊的地点（家、民宿）在公开版里是区域：它那一端的记录没人认领，整条丢掉 —— 坐标本来只写到公开精度、
+ * 模糊后端点照样对得上也一样（单靠比坐标挡不住）。
  *
  * enrich 复用上一次的成果也用它：留下的正是「还能用」的记录（还被需要、两端坐标对得上、poly 解得开），
  * 其余重算 —— 它曾自带一套只比端点的规则，解不开的坏记录永远被复用、永远修不好。
  */
-export function filterGeometry(trip: Trip, raw: unknown, drop: ReadonlySet<string> = new Set()): GeometryDoc | null {
+export function filterGeometry(trip: Trip, raw: unknown): GeometryDoc | null {
   const doc = asGeometryDoc(raw)
   if (!doc) return null
   const routes: Record<string, GeometryRecord> = {}
   for (const m of matchRoutes(trip, doc)) {
-    if (m.status === 'used' && !drop.has(m.leg.from!) && !drop.has(m.leg.to!)) routes[m.key] = m.rec
+    if (m.status === 'used') routes[m.key] = m.rec
   }
   return Object.keys(routes).length > 0 ? { version: 1, routes } : null
 }

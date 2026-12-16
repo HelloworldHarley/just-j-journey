@@ -101,7 +101,7 @@ function subs<T extends object, C extends Ctx>(policy: Policy<T, C>) {
   return (values: T[], ctx: C): T[] => values.map((v) => apply(v, policy, ctx) as T)
 }
 
-const COST: Policy<Cost, Ctx> = { raw: 'keep', amount: 'keep', currency: 'keep', optional: 'keep' }
+const COST: Policy<Cost, Ctx> = { raw: 'keep', amount: 'keep', perHead: 'keep', currency: 'keep', optional: 'keep' }
 const MOMENT: Policy<Moment, Ctx> = { raw: 'keep', date: 'keep', minute: 'keep' }
 const VARIANT: Policy<Variant, Ctx> = { when: 'keep', body: 'keep' }
 const REFERENCE: Policy<Reference, Ctx> = { id: 'keep', icon: 'keep', title: 'keep', markdown: 'keep' }
@@ -268,6 +268,8 @@ const PLACE: Policy<Place, PlaceCtx> = {
     for (const coord of forms.values()) c.secrets.push({ kind: 'coord', coord, source: `${c.where} · coord` })
     return out
   },
+  // 模糊掉的地点只剩「在哪一片」—— 标成区域，进出它的路线由 geometry 的区域规则挡在公开版外面
+  area: (v, c) => (c.decimals === null ? v : true),
   category: 'keep',
   gmapsPlaceId: privateSecret,
   url: privateSecret,

@@ -175,6 +175,7 @@ export const travelerCount = (t: { travelers?: number }): number => t.travelers 
  * 一条 cost 的金额（多人加总）与币种。只看括号外的文字（括号里是拆分与说明）：
  * - 有等号：等号后面最后一个金额是作者算好的总额
  * - 否则按 `+` 拆成分项，每项一笔金额，各自乘 `× N` 与「/人」，再相加；没写钱的分项不算，币种不一样就不加。
+ *   写了「/人」的分项另记每人价（`perHead`，乘了 × N、没乘人数；只有 1 人时不记）—— 卡片在合计后面带上它；等号写好的总额不拆
  *   一个分项里有几笔钱（`门票 $25/人，停车 $10`）不猜哪笔算数：整条不进统计，报出来
  * - 没有带币种的金额：「免费」记 0；整条就是一个数时用行程币种（D3）
  */
@@ -182,8 +183,8 @@ export function readCost(rawInput: string, travelers: number, tripCurrency: stri
   const raw = String(rawInput).trim()
   const text = normalizeText(raw)
   const optional = OPTIONAL.test(text)
-  const read = (amount: number | null, currency?: string, problem?: CostRead['problem']): CostRead => ({
-    cost: { raw, amount, currency, optional },
+  const read = (amount: number | null, currency?: string, problem?: CostRead['problem'], perHead = 0): CostRead => ({
+    cost: { raw, amount, currency, optional, ...(perHead > 0 && travelers > 1 && { perHead }) },
     ...(problem && { problem }),
   })
 
@@ -197,19 +198,23 @@ export function readCost(rawInput: string, travelers: number, tripCurrency: stri
   const terms = parts.flatMap(({ term, found: [t] }) => {
     if (!t) return []
     const times = TIMES_AFTER.exec(term.slice(t.end))?.[1] ?? TIMES_BEFORE.exec(term.slice(0, t.start))?.[1] ?? 1
-    const heads = PER_HEAD.test(term) ? travelers : 1
-    return [{ amount: valueOf(t) * Number(times) * heads, currency: currencyOfMark(t.mark, tripCurrency) }]
+    const each = valueOf(t) * Number(times)
+    const perHead = PER_HEAD.test(term) ? each : 0
+    return [{ amount: perHead ? each * travelers : each, perHead, currency: currencyOfMark(t.mark, tripCurrency) }]
   })
   if (terms.length > 0) {
     if (new Set(terms.map((t) => t.currency)).size > 1) return read(null, undefined, MIXED)
-    return read(terms.reduce((n, t) => n + t.amount, 0), terms[0]!.currency)
+    const sum = (key: 'amount' | 'perHead') => terms.reduce((n, t) => n + t[key], 0)
+    return read(sum('amount'), terms[0]!.currency, undefined, sum('perHead'))
   }
 
   if (FREE.test(counted)) return read(0, tripCurrency)
   const bare = UNSIGNED.exec(counted)
   if (!bare) return read(null, undefined, NO_AMOUNT)
   if (!tripCurrency) return read(null, undefined, NO_CURRENCY)
-  return read(numOf(bare[1]!) * (PER_HEAD.test(counted) ? travelers : 1), tripCurrency)
+  const each = numOf(bare[1]!)
+  const perHead = PER_HEAD.test(counted) ? each : 0
+  return read(perHead ? each * travelers : each, tripCurrency, undefined, perHead)
 }
 
 /** 文字里的金额数字（紧挨币种的；整条就是一个数时就是它）—— 公开版的泄露扫描拿它找票价房费 */

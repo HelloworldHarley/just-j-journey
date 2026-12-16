@@ -156,6 +156,7 @@ function placesBlock(trip: Trip): string | null {
     L.push(`- name: ${scalar(p.name)}`)
     if (p.nameEn) L.push(`  en: ${scalar(p.nameEn)}`)
     if (p.coord) L.push(`  coord: ${formatLatLng(p.coord)}`)
+    if (p.area) L.push('  area: true')
     L.push(`  category: ${p.category}`)
     if (p.gmapsPlaceId) L.push(`  gmaps_place_id: ${scalar(p.gmapsPlaceId)}`)
     if (p.url) L.push(`  url: ${scalar(p.url)}`)

@@ -242,6 +242,12 @@ const LOCKS: Lock[] = [
     home: ['packages/tripmd/src/geometry.ts'],
   },
   {
+    rule: '区域那一端不算路只判一处（legsWithRoads）—— 公开版的家和民宿也靠它',
+    pattern: /\.area\s*\|\||\|\|\s*[\w.?]+\.area\b/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/geometry.ts'],
+  },
+  {
     rule: '长途的主交通方式只取一处（journeyMode）',
     pattern: /transports(\[0\][?!]?|\.at\(0\)\??)\.mode/,
     scope: ALL_CODE,

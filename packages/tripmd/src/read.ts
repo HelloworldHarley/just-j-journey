@@ -189,6 +189,15 @@ export const count: Reader<number> = (raw, fail) => {
   return undefined
 }
 
+/** 是 / 否：YAML 的 true / false 照收，写成文字的也认（大小写、全角不论）；false 等于没写 */
+export const yes: Reader<true> = (raw, fail) => {
+  const v = typeof raw === 'string' ? matchable(raw)?.toLowerCase() : raw
+  if (v === true || v === 'true') return true
+  if (v === false || v === 'false') return undefined
+  fail('true 或 false', '是就写 `true`，不是就整行不写')
+  return undefined
+}
+
 /** 整数，可正可负（`arr_day_offset`） */
 export const integer: Reader<number> = (raw, fail) => {
   const n = numberOf(raw)

@@ -75,6 +75,56 @@ describe('括号里是拆分与说明，不计入', () => {
   })
 })
 
+describe('每人价：括号外写成「/人」的分项单独记一笔（卡片上跟在合计后面）', () => {
+  it('只算按人收费的分项，乘了 × N、没乘人数；别的分项只进合计', () => {
+    const c = amountOf('门票 $40/人 + 停车 $15', 'USD', 3)
+    expect([c.amount, c.perHead]).toEqual([135, 40])
+    expect(amountOf('$20/人 × 2 + 小食 $5/人', 'USD').perHead).toBe(45)
+  })
+  it('整条按人、区间、裸数字也认', () => {
+    expect(amountOf('约 $30/人', 'USD').perHead).toBe(30)
+    expect(amountOf('$10–20/人', 'USD').perHead).toBe(15)
+    expect(amountOf('约 3000/人', 'JPY').perHead).toBe(3000)
+  })
+  it('不记：只有 1 人、没有按人的分项、括号里的「/人」、等号写好的总额、读不出金额', () => {
+    for (const [raw, travelers] of [
+      ['$40/人', 1],
+      ['停车 $15', 2],
+      ['$98（$49/人 × 2）', 2],
+      ['$40/人 × 2 = $80', 2],
+      ['门票 $25/人，停车 $10', 2],
+    ] as const) {
+      expect('perHead' in readCost(raw, travelers, 'USD').cost, raw).toBe(false)
+    }
+  })
+  it('解析出来的事件带上它：人数取 frontmatter 的 travelers', () => {
+    const md = `---
+id: t
+title: T
+destination: X
+timezone: UTC
+start: 2026-10-01
+end: 2026-10-01
+travelers: 3
+currency: USD
+---
+
+## Day 1 · 2026-10-01
+
+### 博物馆
+
+\`\`\`trip-event
+time: 10:00–11:00
+category: sight
+cost: 门票 $40/人 + 停车 $15
+\`\`\`
+`
+    const { trip, diagnostics } = parse(md)
+    expect(diagnostics).toEqual([])
+    expect(trip!.days[0]!.events[0]!.cost).toMatchObject({ amount: 135, perHead: 40 })
+  })
+})
+
 describe('括号外几笔金额没用 + 连起来：不认，并说明原因', () => {
   it('逗号、箭头隔开的几笔钱不猜哪个算数', () => {
     for (const raw of ['门票 $25/人，停车 $10', '$49 × 2 → $98', '$30 + 停车 $10 起，过夜 $25']) {

@@ -26,6 +26,11 @@ export const PlaceSchema = z.object({
   nameEn: z.string().optional(),
   /** [lng, lat] —— GeoJSON 顺序。作者格式里写的是 lat,lng，解析器负责调换。 */
   coord: CoordSchema.nullable(),
+  /**
+   * 区域：只知道在哪一片（还没定是哪家店），坐标是区域中心 —— 进出它的路没有真实道路可画，一律虚线。
+   * 公开版把模糊掉的家和民宿也标成区域（sanitize），同一条路线规则把它们的路线挡在外面
+   */
+  area: z.literal(true).optional(),
   category: z.enum(CATEGORY_KEYS),
   gmapsPlaceId: z.string().optional(),
   url: z.string().optional(),
@@ -53,6 +58,8 @@ export const CostSchema = z.object({
   raw: z.string(),
   /** 总金额（已乘人数）。null = 没抽出来，不进统计 */
   amount: z.number().nullable(),
+  /** 按人收费那部分的每人价：括号外写成「/人」的分项之和（乘了 × N，没乘人数）。没有这样的分项、或只有 1 人时不写 */
+  perHead: z.number().optional(),
   currency: z.string().optional(),
   /** 「可选」「(可选)」字样 → true，预算页里单独归一档 */
   optional: z.boolean().default(false),

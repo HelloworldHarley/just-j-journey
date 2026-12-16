@@ -130,12 +130,15 @@ describe('publicPlan', () => {
     expect(twice.reminders).toEqual([])
   })
 
-  it('通到民宿门口的路线不随公开版发出去：键在公开版里还对得上，靠端点坐标（已模糊）对不上把它丢掉', () => {
-    // 没写 en 的民宿：地点 id 按中文名派生，公开版里不变 —— 路线的键照样对得上
+  it('私密地点在公开版里成了区域（area）：通到民宿门口的路线不算路，不随公开版发出去', () => {
+    // 没写 en 的民宿：地点 id 按中文名派生，公开版里不变 —— 路线的键照样对得上，挡它的是 area
     const full = trip(edit(md, '  en: 777 Made Up Road\n', ''))
     const cabin = full.places.find((p) => p.category === 'homestay')!.id
     const route = routableLegs(full).find((n) => n.from.id === cabin || n.to.id === cabin)!
-    expect(routableLegs(publicPlan(full).trip!).map((n) => n.key)).toContain(route.key)
+    const pub = publicPlan(full).trip!
+    expect(full.places.some((p) => p.area)).toBe(false)
+    expect(pub.places.filter((p) => p.area).map((p) => p.id)).toEqual(full.places.filter(isPrivatePlace).map((p) => p.id))
+    expect(routableLegs(pub).map((n) => n.key)).not.toContain(route.key)
     const geometry = { version: 1, routes: { [route.key]: { poly: '_p~iF~ps|U_ulLnnqC', from: route.from.coord, to: route.to.coord } } }
     expect(publicPlan(full, { geometry }).geometry).toBeNull()
   })

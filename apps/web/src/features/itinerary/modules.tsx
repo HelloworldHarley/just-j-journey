@@ -15,7 +15,10 @@ import { showsField, shownTerms, stayEmptySlots } from '../../lib/public.ts'
  * 预订状态不在此列：它并进了标题行角标，截止/备注下沉注意条目盒。
  */
 
-/** 预算金额：金色加粗放大 —— 金额是决策信息。没抽出金额时降级显示原文 */
+/**
+ * 预算金额：金色加粗放大 —— 金额是决策信息。按人收费的在合计后面小字带上每人价（`$135（$40/人）`，Harley 2026-12-16）。
+ * 没抽出金额时降级显示原文
+ */
 export function CostText({ cost }: { cost: NonNullable<TripEvent['cost']> }) {
   if (cost.amount == null) {
     return (
@@ -30,7 +33,10 @@ export function CostText({ cost }: { cost: NonNullable<TripEvent['cost']> }) {
       title={cost.raw}
     >
       {formatMoney(cost.amount, cost.currency)}
-      {cost.optional && <span className="ml-1 text-[10px] font-normal text-graphite">可选</span>}
+      {cost.perHead !== undefined && (
+        <span className="text-[11px] font-normal text-graphite">（{formatMoney(cost.perHead, cost.currency)}/人）</span>
+      )}
+      {cost.optional &&<span className="ml-1 text-[10px] font-normal text-graphite">可选</span>}
     </span>
   )
 }

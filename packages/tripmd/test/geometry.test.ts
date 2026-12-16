@@ -90,6 +90,12 @@ describe('routableLegs', () => {
     expect(routableLegs(t).map((n) => n.key)).toEqual(['drive|h|a', 'drive|a|f', 'drive|f|h'])
   })
 
+  it('区域地点（area）那一端不算路：只知道在哪一片，没有真实道路可画', () => {
+    const area = makePlace({ id: 'r', coord: [-122.31, 47.62], area: true })
+    const t = trip([day([leg('a', 'r'), leg('r', 'b'), leg('a', 'b')])], [...places, area])
+    expect(routableLegs(t).map((n) => n.key)).toEqual(['drive|a|b'])
+  })
+
   it('步行与自驾是两条不同的路 —— mode 进键', () => {
     const t = trip([day([leg('a', 'b', 'walk'), leg('a', 'b', 'drive')])], places)
     expect(routableLegs(t).map((n) => n.key)).toEqual(['walk|a|b', 'drive|a|b'])
@@ -154,6 +160,15 @@ describe('mergeGeometry', () => {
       expect(mergeGeometry(t, raw)).toBeNull()
     }
     expect(t.days[0]!.legs[0]!.geometry).toBeNull()
+  })
+
+  it('区域地点那一端即使文档里有记录也不填、不进分母 —— 记录没人认领，下次 enrich 会把它清掉', () => {
+    const R: [number, number] = [-122.31, 47.62]
+    const t = trip([day([leg('a', 'r')])], [...places, makePlace({ id: 'r', coord: R, area: true })])
+    const toArea = doc({ [routeKey('drive', 'a', 'r')]: { poly: GEOM, from: A, to: R } })
+    expect(mergeGeometry(t, toArea)).toEqual({ needed: 0, used: 0, stale: 0, broken: 0, orphan: 1 })
+    expect(t.days[0]!.legs[0]!.geometry).toBeNull()
+    expect(filterGeometry(t, toArea)).toBeNull()
   })
 
   it('needed 是分母：轨道段不进，即使文档里有它的记录', () => {

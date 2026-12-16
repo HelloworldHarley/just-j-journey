@@ -25,6 +25,7 @@ import {
   oneOf,
   readRecord,
   text,
+  yes,
   type Cursor,
   type Fields,
   type Rec,
@@ -69,6 +70,7 @@ const PLACE = {
     // 地点 id 从英文名派生，它读歪了 id 就跟着变 —— 是结构字段，不是显示字段
     en: { read: text, aliases: ['nameEn'] },
     coord: { read: latLng },
+    area: { read: yes, level: 'warning' },
     category: { read: oneOf(CATEGORY) },
     gmaps_place_id: { ...display, aliases: ['gmapsPlaceId'] },
     url: display,
@@ -236,6 +238,7 @@ export function readPlaces(
       name: v.name,
       nameEn: v.en,
       coord: v.coord ?? null,
+      ...(v.area && { area: v.area }),
       category: v.category ?? 'sight',
       gmapsPlaceId: v.gmaps_place_id,
       url: v.url,

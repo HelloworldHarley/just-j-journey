@@ -4,7 +4,7 @@ import { filterGeometry, type GeometryDoc } from './geometry.ts'
 import { planLabel } from './layout.ts'
 import { findLeaks, secretMatcher, type Leak } from './leaks.ts'
 import { parse } from './parse.ts'
-import { hideReminders, isPrivatePlace, sanitize } from './sanitize.ts'
+import { hideReminders, sanitize } from './sanitize.ts'
 import { serialize } from './serialize.ts'
 
 /**
@@ -58,7 +58,7 @@ export function publicPlan(source: Trip, opts: PublicPlanOptions = {}): PublicPl
     warnings: leaks.filter((l) => !l.fatal),
     reminders: hideReminders(source),
     mentions: secretMatcher(secrets),
-    geometry: trip && opts.geometry !== undefined ? filterGeometry(trip, opts.geometry, privateIds(trip)) : null,
+    geometry: trip && opts.geometry !== undefined ? filterGeometry(trip, opts.geometry) : null,
     problem: !trip
       ? `${label} 抹除后解析不过：\n${formatDiagnostics(planLabel(label), diagnostics)}`
       : fatal.length > 0
@@ -68,8 +68,6 @@ export function publicPlan(source: Trip, opts: PublicPlanOptions = {}): PublicPl
         : null,
   }
 }
-
-const privateIds = (trip: Trip): Set<string> => new Set(trip.places.filter(isPrivatePlace).map((p) => p.id))
 
 /** 提醒行 —— build:public 与 showcase:refresh 打的是同一句话 */
 export function publicNotices(label: string, plan: Pick<PublicPlan, 'warnings' | 'reminders'>): string[] {

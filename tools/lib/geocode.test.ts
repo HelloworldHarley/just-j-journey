@@ -57,6 +57,13 @@ describe('judgeHit：结果可不可信，说清理由', () => {
     expect(doubt).toContain('可能是同名的另一家分店')
   })
 
+  it('只匹配到行政区划中心：具体的店要提醒，区域地点（area）要的就是中心，不提', () => {
+    const town = { nameEn: 'Lakeview, Fairview' }
+    const qs = geocodeQueries({ name: 'x', ...town })
+    expect(judgeHit({ place: town, query: qs[0]!, queries: qs, addresstype: 'suburb', inBox: true })).toContain('只匹配到 suburb 中心')
+    expect(judgeHit({ place: { ...town, area: true }, query: qs[0]!, queries: qs, addresstype: 'suburb', inBox: true })).toBe('')
+  })
+
   it('en 里没有门牌 → 退到店名也不提分店（没有更准的可查）', () => {
     const plain = { nameEn: 'Grand Harbor Oyster House Pier 9 Portland' }
     const doubt = judgeHit({ place: plain, query: 'Grand Harbor Oyster House', queries: geocodeQueries({ name: 'x', ...plain }), inBox: true })

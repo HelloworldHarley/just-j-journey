@@ -308,6 +308,33 @@ describe('D5 · warning 标记已废弃', () => {
   })
 })
 
+describe('地点的 area：一片区域，不是具体哪家', () => {
+  const places = (area: string): string =>
+    ['```trip-places', '- name: 甲', '  coord: 35, 135', `  area: ${area}`, '- name: 乙', '  coord: 35.1, 135.1', '```', ''].join('\n')
+  const body = (area: string): string =>
+    doc(places(area) + day1(event('A', 'time: "09:00"', 'category: food', 'place: 甲', 'to_next: {mode: walk, minutes: 10}'), event('B', 'time: "11:00"', 'category: sight', 'place: 乙')))
+
+  it('true 读成区域，没写的不是；往返写回 area: true', () => {
+    const { trip, diagnostics } = parse(body('true'))
+    expect(diagnostics).toEqual([])
+    expect(trip!.places.map((p) => [p.name, p.area === true])).toEqual([
+      ['甲', true],
+      ['乙', false],
+    ])
+    expect(serialize(trip!)).toContain('  area: true\n')
+    expect(parse(serialize(trip!)).trip!.places).toEqual(trip!.places)
+  })
+
+  it('false 等于没写；读不出的值报出来、按没写算', () => {
+    expect(parse(body('false')).trip!.places[0]!.area).toBeUndefined()
+    const md = body('也许')
+    const { trip, diagnostics } = parse(md)
+    expect(trip!.places[0]!.area).toBeUndefined()
+    expect(find(diagnostics, '`area` 写的是 "也许"')).toMatchObject({ severity: 'warning', line: lineOf(md, 'area:') })
+    expect(find(diagnostics, '`area` 写的是 "也许"')?.message).toContain('true 或 false')
+  })
+})
+
 describe('地点的 tentative 已退役', () => {
   const md = doc(['```trip-places', '- name: 甲', '  coord: 35, 135', '  tentative: true', '```', ''].join('\n') + day1(event('A', 'time: "09:00"', 'category: sight', 'place: 甲')))
 
