@@ -182,6 +182,12 @@ const LOCKS: Lock[] = [
     home: ['packages/tripmd/src/cost.ts'],
   },
   {
+    rule: '括号里是说明只在 cost.ts 认（计数不算、票卡画灰字，都走 parenParts）',
+    pattern: /['"`][（）]['"`]/,
+    scope: ALL_CODE,
+    home: ['packages/tripmd/src/cost.ts'],
+  },
+  {
     rule: '数字怎么分千位只定一次（固定英文写法，不跟浏览器语言）',
     pattern: /toLocaleString\(|NumberFormat\(/,
     scope: ALL_CODE,

@@ -3,7 +3,7 @@ import { Armchair, ArrowLeftRight, Luggage } from 'lucide-react'
 import type { Transport, TransportMode } from '@jjj/schema'
 import { TRANSPORT_ICON } from '../../lib/icons.tsx'
 import { timelineDates } from '@jjj/tripmd'
-import { formatDurationCompact, roundMoneyText } from '../../lib/format.ts'
+import { formatDurationCompact, parenParts, roundMoneyText } from '../../lib/format.ts'
 import { ticketSegments } from '../../lib/segment-durations.ts'
 import { Arrow, DateLine, Dot, Field, SlotText, TimeStack } from './ticket-parts.tsx'
 import { showsField, shownTerms } from '../../lib/public.ts'
@@ -123,9 +123,20 @@ function SingleTransport({ t: flight, date }: { t: Transport; date?: string }) {
         ) : (
           <SlotText value={undefined} hint="全程" />
         )}
-        {/* 票价钉右上角：订好了是金色金额，没订是等着填的预算槽；公开版没钱这一格 */}
+        {/* 票价钉右上角：订好了是金色金额，没订是等着填的预算槽；公开版没钱这一格。
+            括号里的说明（「（2 人）」）是灰色小字，和事件卡上合计后面的每人价同一种画法（Harley 2026-12-18） */}
         {flight.price ? (
-          <span className="tnum ml-auto text-[13px] font-semibold tint-faved-text">{roundMoneyText(flight.price)}</span>
+          <span className="tnum ml-auto text-[13px] font-semibold tint-faved-text">
+            {parenParts(roundMoneyText(flight.price)).map((p, i) =>
+              p.aside ? (
+                <span key={i} className="text-[11px] font-normal text-graphite">
+                  {p.text}
+                </span>
+              ) : (
+                p.text
+              ),
+            )}
+          </span>
         ) : (
           <Field label="预算" value={undefined} className="ml-auto" />
         )}

@@ -1,4 +1,4 @@
-import { formatDurationCompact, formatDurationZh, formatMinutes, formatMoney, roundMoneyText } from '@jjj/tripmd'
+import { formatDurationCompact, formatDurationZh, formatMinutes, formatMoney, parenParts, roundMoneyText } from '@jjj/tripmd'
 
 /**
  * 展示层的格式化，全站唯一去处。
@@ -9,10 +9,10 @@ import { formatDurationCompact, formatDurationZh, formatMinutes, formatMoney, ro
  *
  * 时长（紧凑的 "11h55m"、中文的「2 小时 50 分钟」）与钟点（"18:25"）住在 `@jjj/tripmd` 的 `values.ts` ——
  * 它们是 `parseDurationMin` / `parseClock` 的逆运算，.ics 导出也要用，
- * 不能只放在前端。金额（`formatMoney` / `roundMoneyText`）同理，住在 `cost.ts`，
+ * 不能只放在前端。金额（`formatMoney` / `roundMoneyText` / `parenParts`）同理，住在 `cost.ts`，
  * 和解析共用一张币种表。这里转出来，让前端只需要认识一个格式化模块。
  */
-export { formatDurationCompact, formatDurationZh, formatMinutes, formatMoney, roundMoneyText }
+export { formatDurationCompact, formatDurationZh, formatMinutes, formatMoney, parenParts, roundMoneyText }
 
 /**
  * 天的标签：long「Day 3」用在眉头、日导航、日历列头、预算行、地图小卡；

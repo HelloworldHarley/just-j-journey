@@ -96,19 +96,54 @@ const OPTIONAL = /可选|optional/i
 const FREE = /^(?:免费|free)$/i
 /** 没带币种的金额只认「整条就是一个数」：`约 3000/人` —— 文字里夹着的数（门牌、日期、时长）一律不是钱 */
 const UNSIGNED = new RegExp(String.raw`^(?:约|大约)?\s*(${NUM})\s*(?:[/每]\s*人)?$`)
-/** 一层括号（全角已由 normalizeText 转成半角） */
-const PAREN = /\([^()]*\)/g
+
+export interface ParenPart {
+  text: string
+  /** 一对括号连同括号本身：拆分、单价、说明 */
+  aside: boolean
+}
+
+const OPEN = new Set(['(', '（'])
+const CLOSE = new Set([')', '）'])
 
 /**
- * 括号外的文字：括号里是拆分、单价、说明 —— `$98（$49 × 2）` 是 98，`$300（每人 $150）` 是 300。
- * 由内往外剥，嵌套的也剥干净；没配对的括号不剥（里面的钱照样算，多出来的那笔会被报出来）
+ * 括号里是拆分、单价、说明 —— 计数只看括号外（`outsideParens`），票卡把括号那段画成灰色小字，同一条规则。
+ * 切成正文与说明两种段，括号字符原样留着。全角半角都认、可以混配（计数前 NFKC 已把两者统一）；
+ * 每个右括号配最近的未配左括号，嵌套的并进最外层那一段；没配对的括号留在正文里
+ */
+export function parenParts(text: string): ParenPart[] {
+  const open: number[] = []
+  const spans: [number, number][] = []
+  for (let i = 0; i < text.length; i++) {
+    if (OPEN.has(text[i]!)) open.push(i)
+    else if (CLOSE.has(text[i]!) && open.length > 0) {
+      const start = open.pop()!
+      while (spans.length > 0 && spans[spans.length - 1]![0] > start) spans.pop()
+      spans.push([start, i + 1])
+    }
+  }
+  const parts: ParenPart[] = []
+  let last = 0
+  for (const [start, end] of spans) {
+    if (start > last) parts.push({ text: text.slice(last, start), aside: false })
+    parts.push({ text: text.slice(start, end), aside: true })
+    last = end
+  }
+  if (last < text.length) parts.push({ text: text.slice(last), aside: false })
+  return parts
+}
+
+/**
+ * 括号外的文字：`$98（$49 × 2）` 是 98，`$300（每人 $150）` 是 300。
+ * 嵌套的整段去掉；没配对的括号不去（里面的钱照样算，多出来的那笔会被报出来）
  */
 function outsideParens(text: string): string {
-  for (let prev = ''; prev !== text; ) {
-    prev = text
-    text = text.replace(PAREN, ' ')
-  }
-  return text.replace(/\s+/g, ' ').trim()
+  return parenParts(text)
+    .filter((p) => !p.aside)
+    .map((p) => p.text)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 const numOf = (s: string): number => Number(s.replace(/,/g, ''))

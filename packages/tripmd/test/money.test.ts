@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatMoney, moneyTokens, readCost, roundMoneyText } from '../src/cost.ts'
+import { formatMoney, moneyTokens, parenParts, readCost, roundMoneyText } from '../src/cost.ts'
 import { parse } from '../src/parse.ts'
 import { serialize } from '../src/serialize.ts'
 import type { Diagnostic } from '../src/diagnostics.ts'
@@ -285,5 +285,32 @@ describe('显示', () => {
     expect(moneyTokens('$10–20/人')).toEqual(['10', '20'])
     expect(moneyTokens('758')).toEqual(['758'])
     expect(moneyTokens('2 小时')).toEqual([])
+  })
+})
+
+describe('parenParts：括号里的说明单独成段（票卡上画成灰色小字）', () => {
+  const aside = (text: string) => ({ text, aside: true })
+  const plain = (text: string) => ({ text, aside: false })
+  it('全角、半角括号都认，括号字符原样保留', () => {
+    expect(parenParts('$96（2 人）')).toEqual([plain('$96'), aside('（2 人）')])
+    expect(parenParts('$96 (2 人)')).toEqual([plain('$96 '), aside('(2 人)')])
+  })
+  it('没有括号：整串一段', () => {
+    expect(parenParts('S$120.50')).toEqual([plain('S$120.50')])
+    expect(parenParts('')).toEqual([])
+  })
+  it('括号在中间：前后都是正文', () => {
+    expect(parenParts('$30（含税）起')).toEqual([plain('$30'), aside('（含税）'), plain('起')])
+  })
+  it('嵌套：最外层那对括号整段是说明', () => {
+    expect(parenParts('$98（$49 ×（2 人））')).toEqual([plain('$98'), aside('（$49 ×（2 人））')])
+  })
+  it('全角开、半角关也算一对 —— 与计数时 NFKC 统一写法后的判断一致', () => {
+    expect(parenParts('$98（2 人)')).toEqual([plain('$98'), aside('（2 人)')])
+  })
+  it('没配对的括号不当说明，留在正文里', () => {
+    expect(parenParts('$98（2 人')).toEqual([plain('$98（2 人')])
+    expect(parenParts('$98（2 人）)')).toEqual([plain('$98'), aside('（2 人）'), plain(')')])
+    expect(parenParts(')$98(')).toEqual([plain(')$98(')])
   })
 })

@@ -19,7 +19,7 @@ export { buildBudget, groupKeyOf } from './budget.ts'
 export { toIcs } from './ics.ts'
 
 // 钱、时间、坐标的读法与写法
-export { CURRENCIES, CURRENCY_CODES, currencyName, formatMoney, isCurrencyCode, roundMoneyText, type CurrencyCode } from './cost.ts'
+export { CURRENCIES, CURRENCY_CODES, currencyName, formatMoney, isCurrencyCode, parenParts, roundMoneyText, type CurrencyCode, type ParenPart } from './cost.ts'
 export {
   addDays,
   daysBetween,
